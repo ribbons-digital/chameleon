@@ -292,9 +292,10 @@ export function humanUpdateCell(
 }
 
 /**
- * Edit one cell for whichever actor made the change. A UI SDK control calls
- * this from its change callback, where `source: "agent"` means the agent
- * acted through `act` (see src/uisdk/source.ts).
+ * Edit one cell for whichever actor made the change. Only a UI SDK control's
+ * change callback calls this with actor `agent`: there `source: "agent"`
+ * means an `act` step (see src/uisdk/source.ts), so the change is marked
+ * `viaAct` and joins the open act group.
  */
 export function updateCellAs(
   actor: Actor,
@@ -316,6 +317,7 @@ export function updateCellAs(
       actor,
       action: 'update_rows',
       summary: summary ?? `Edited “${widget.title}”`,
+      viaAct: actor === 'agent',
     },
     (draft) => {
       const target = draft.widgets.find((candidate) => candidate.id === widgetId)

@@ -585,14 +585,15 @@ A stale `expectedStateVersion` returns `STALE_STATE` in the standard envelope be
 
 One `act` call is one command-log entry and one undo step:
 
-- Each control's change callback with `source: "agent"` calls the gate with actor `agent`.
-- The gate holds the log entry until the call ends (`beginActGroup` / `endActGroup` in `src/store/boardStore.ts`).
+- Each control's change callback with `source: "agent"` calls the gate with actor `agent` and marks the change `viaAct`.
+- The gate holds the log entry until the call ends (`beginActGroup` / `endActGroup` in `src/store/boardStore.ts`). Only changes marked `viaAct` join it.
+- Any other change while the call runs (human, static tool, minted tool, undo) first writes the act's steps so far as their own entry. Later steps start a new entry, and the result adds a `note`.
 - The entry's `action` is the underlying command, such as `update_rows`, or `act` when several kinds ran.
 - Its summary joins the step summaries with `; ` and ends with `(via act)`, for example `Checked off “Book venue” in Venue checklist (via act)`.
 - Steps that ran before a failure stay applied, and one `undo` reverts them all.
 - `act` calls run one at a time.
 
-**Returns**: UI SDK's act result (`ok`, `steps`, `values`, `appeared`, and `error` on failure), plus `stateVersion`.
+**Returns**: UI SDK's act result (`ok`, `steps`, `values`, `appeared`, and `error` on failure), plus `stateVersion`, plus `note` when the call became more than one log entry.
 
 ### 3A.2 `snapshot` and `query` (read)
 

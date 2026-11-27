@@ -27,24 +27,55 @@ enablePatches()
 const now = () => new Date().toISOString()
 
 /**
- * An open `act` group (spec 6.2). While it is open, every agent mutation
- * applies to the board at once, but its log entry waits: the group closes
- * into one command, so one `act` call is one log entry and one undo step.
+ * An open `act` group (spec 6.2). While it is open, each mutation marked
+ * `viaAct` applies to the board at once, but its log entry waits: the group
+ * closes into one command, so one `act` call is one log entry and one undo
+ * step. Any other change while the group is open (human, static tool, minted
+ * tool, undo) first closes the pending steps into their own command, so undo
+ * order stays true. Later steps of the same call then start a new entry.
  * Kept outside the store state so it is never persisted.
  */
 type ActGroup = {
   rationale?: string
+  /** Pending steps, not yet in the command log. */
   summaries: string[]
   actions: string[]
   inversePatches: Command['inversePatches']
+  /** Commands this act call has already written to the log. */
+  entries: number
 }
 
 let openActGroup: ActGroup | undefined
 
 export const VIA_ACT_SUFFIX = ' (via act)'
 
-export function actGroupIsOpen(): boolean {
-  return openActGroup !== undefined
+export type ActGroupResult = {
+  /** The last command this act call wrote, if anything changed. */
+  command?: Command
+  /** How many log entries the act call became: 0, 1, or more when interleaved. */
+  entries: number
+}
+
+/** Moves the open group's pending steps into one command. Leaves the group open. */
+function takePendingActCommand(seq: number): Command | undefined {
+  const group = openActGroup
+  if (!group || group.summaries.length === 0) return undefined
+  const kinds = [...new Set(group.actions)]
+  const command: Command = {
+    seq,
+    at: now(),
+    actor: 'agent',
+    action: kinds.length === 1 ? kinds[0] : 'act',
+    summary: `${group.summaries.join('; ')}${VIA_ACT_SUFFIX}`,
+    rationale: group.rationale,
+    inversePatches: group.inversePatches,
+    undone: false,
+  }
+  group.summaries = []
+  group.actions = []
+  group.inversePatches = []
+  group.entries += 1
+  return command
 }
 
 function commandPatchesAreSafe(command: Command): boolean {
@@ -66,8 +97,8 @@ type BoardStore = {
   resetHumanEditCount: () => number
   /** Starts collecting agent mutations into one `act` command. */
   beginActGroup: (rationale?: string) => void
-  /** Writes the collected `act` command, if anything changed. Returns it. */
-  endActGroup: () => Command | undefined
+  /** Writes the pending `act` command, if anything changed, and closes the group. */
+  endActGroup: () => ActGroupResult
 }
 
 export const useBoardStore = create<BoardStore>()(
@@ -77,6 +108,7 @@ export const useBoardStore = create<BoardStore>()(
       commands: [],
 
       mutate: (meta, recipe) => {
+        const { viaAct, ...commandMeta } = meta
         const current = get()
         let nextVersion = current.document.stateVersion
         let document: BoardDocument
@@ -106,7 +138,7 @@ export const useBoardStore = create<BoardStore>()(
           return nextVersion
         }
         nextVersion = document.stateVersion
-        if (openActGroup && meta.actor === 'agent') {
+        if (openActGroup && viaAct) {
           // Later inverse patches go first, so undo rewinds the newest step first.
           openActGroup.inversePatches = [
             ...inversePatches,
@@ -117,8 +149,11 @@ export const useBoardStore = create<BoardStore>()(
           set({ document })
           return nextVersion
         }
+        // Another change while an act group is open: log the act's steps so far
+        // first, so each undo step rewinds only changes made after it.
+        const actCommand = takePendingActCommand(current.document.stateVersion)
         const command: Command = {
-          ...meta,
+          ...commandMeta,
           seq: nextVersion,
           at: now(),
           inversePatches,
@@ -126,14 +161,25 @@ export const useBoardStore = create<BoardStore>()(
         }
         set({
           document,
-          commands: [...current.commands, command].slice(
-            -LIMITS.commandLogEntries,
-          ),
+          commands: [
+            ...current.commands,
+            ...(actCommand ? [actCommand] : []),
+            command,
+          ].slice(-LIMITS.commandLogEntries),
         })
         return nextVersion
       },
 
       undo: (actor: Actor = 'human', rationale?: string) => {
+        // An undo during an open act group must see the act's steps so far.
+        const actCommand = takePendingActCommand(get().document.stateVersion)
+        if (actCommand) {
+          set((current) => ({
+            commands: [...current.commands, actCommand].slice(
+              -LIMITS.commandLogEntries,
+            ),
+          }))
+        }
         const state = get()
         const index = state.commands.findLastIndex(
           (command) => !command.undone && command.action !== 'undo',
@@ -206,31 +252,22 @@ export const useBoardStore = create<BoardStore>()(
           summaries: [],
           actions: [],
           inversePatches: [],
+          entries: 0,
         }
       },
 
       endActGroup: () => {
-        const group = openActGroup
+        const command = takePendingActCommand(get().document.stateVersion)
+        const entries = openActGroup?.entries ?? 0
         openActGroup = undefined
-        if (!group || group.summaries.length === 0) return undefined
-        const current = get()
-        const kinds = [...new Set(group.actions)]
-        const command: Command = {
-          seq: current.document.stateVersion,
-          at: now(),
-          actor: 'agent',
-          action: kinds.length === 1 ? kinds[0] : 'act',
-          summary: `${group.summaries.join('; ')}${VIA_ACT_SUFFIX}`,
-          rationale: group.rationale,
-          inversePatches: group.inversePatches,
-          undone: false,
+        if (command) {
+          set((current) => ({
+            commands: [...current.commands, command].slice(
+              -LIMITS.commandLogEntries,
+            ),
+          }))
         }
-        set({
-          commands: [...current.commands, command].slice(
-            -LIMITS.commandLogEntries,
-          ),
-        })
-        return command
+        return { command, entries }
       },
 
       resetHumanEditCount: () => {

@@ -185,7 +185,14 @@ export type Command = {
   undone: boolean
 }
 
-export type MutationMeta = Omit<Command, 'seq' | 'at' | 'inversePatches' | 'undone'>
+export type MutationMeta = Omit<Command, 'seq' | 'at' | 'inversePatches' | 'undone'> & {
+  /**
+   * True only for a change made by a UI SDK control's change callback with
+   * `source: "agent"`, which means an `act` step. Only these join an open act
+   * group (spec 6.2). Never written to the command log.
+   */
+  viaAct?: boolean
+}
 
 export type ActivityEntry = {
   seq: number

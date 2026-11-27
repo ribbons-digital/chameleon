@@ -354,7 +354,7 @@ A stale `expectedStateVersion` returns `STALE_STATE` before any step runs.
 
 **What the agent can see.**
 
-- App controls (header, Add widget, Reset canvas, theme picker, activity drawer) are inside `data-agent-hidden`.
+- App controls are inside `data-agent-hidden`: the header (board title, Rename board, tool count, Add widget, Undo last change, Reset canvas) and the activity footer (activity drawer, state version).
 - Widget delete buttons and row delete actions carry `data-agent-confirm`.
 - `allow` refuses every step that carries `confirm`. The result tells the agent to ask the human, or to use `remove_widget` or `delete_rows`, which are undoable.
 - A board can pass the 100-entry snapshot limit. Each widget root is a named section, so the agent can narrow `query` with `within` to one widget.
@@ -362,11 +362,12 @@ A stale `expectedStateVersion` returns `STALE_STATE` before any step runs.
 **How `act` changes reach the log.**
 
 1. The registry wrapper opens a group before the first step.
-2. Each control's `onValueChange` with `source: "agent"` calls the gate with actor `agent`.
+2. Each control's `onValueChange` with `source: "agent"` calls the gate with actor `agent` and marks the change `viaAct`. Only changes marked `viaAct` join the group.
 3. The wrapper closes the group after the last step, or at the first failure.
 4. The group is one command-log entry and one undo step.
 5. Its `action` is the underlying command (`update_rows`, `add_rows`, `delete_rows`), or `act` if several kinds ran. Its summary ends with "(via act)", for example "Checked off 'Book venue' in Venue checklist (via act)".
 6. Steps that ran before a failure stay applied. The `act` result lists them, and one `undo` reverts them all.
+7. Any other change while the group is open (a human edit, a static or minted tool, an undo) first closes the steps so far into their own entry, then logs normally. Later steps of the same call start a new entry. In this rare case one `act` call becomes several entries, and the `act` result adds a `note` that says so. Undo order then stays true: each undo step rewinds only changes made after it.
 
 Screen-state steps, such as opening a tab or moving to the next step, change nothing in the gate and add no log entry.
 

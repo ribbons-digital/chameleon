@@ -85,14 +85,24 @@ async function runAct(raw: unknown) {
   const store = useBoardStore.getState()
   store.beginActGroup(extras.data.rationale)
   let result: Record<string, unknown>
+  let entries = 0
   try {
     result = await getAgentBridge().act(call as { steps: AgentStep[] })
   } catch (thrown) {
     result = { ok: false, error: { step: 0, message: messageOf(thrown) } }
   } finally {
-    useBoardStore.getState().endActGroup()
+    entries = useBoardStore.getState().endActGroup().entries
   }
-  return { ...result, stateVersion: currentVersion() }
+  return {
+    ...result,
+    ...(entries > 1 ? { note: splitNote(entries) } : {}),
+    stateVersion: currentVersion(),
+  }
+}
+
+/** Shown when another change landed while this act call ran (spec 6.2). */
+function splitNote(entries: number): string {
+  return `Another change happened while this act call ran, so the activity log shows this call as ${entries} entries. Each one is its own undo step.`
 }
 
 function makeOperateTool(name: OperateToolName): RegisterableTool {
