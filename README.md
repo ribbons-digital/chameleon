@@ -15,7 +15,7 @@ Built for the [OpenAI WebMCP Challenge](https://webmcp.devpost.com/) (deadline S
 This is the judge path.
 
 1. Open [https://chameleon-webmcp.ryan-970.workers.dev](https://chameleon-webmcp.ryan-970.workers.dev) in ChatGPT's desktop-app browser. That host exposes `document.modelContext`.
-2. If you are testing in Chrome Canary, open `chrome://flags`, search `webmcp`, enable the flag (currently `#enable-webmcp-testing`), then reload the live URL. Use the Model Context Tool Inspector to confirm the 15 static tools.
+2. If you are testing in Chrome Canary, open `chrome://flags`, search `webmcp`, enable the flag (currently `#enable-webmcp-testing`), then reload the live URL. Use the Model Context Tool Inspector to confirm the 18 tools: 15 static tools and the 3 operate tools.
 3. Paste one of the prompts below. First load and Reset canvas show an empty board with those prompts. Choose **Load a sample board** if you want a note and table without an agent.
 
 **Wedding planner**
@@ -36,13 +36,13 @@ Switch gears. I'm tracking my job search.
 I'm managing my type 2 diabetes. I want to log blood sugar readings and see trends.
 ```
 
-Stable Chrome without WebMCP still loads the app. You will see a dismissable banner and a token that reads `15 tools ready`. Hand edits still work: **Add widget** places a note, checklist, or table; board and widget names can be corrected inline; and every widget can be dragged, resized, edited, and deleted. Agents need ChatGPT's browser or Canary with the flag.
+Stable Chrome without WebMCP still loads the app. You will see a dismissable banner and a token that reads `18 tools ready`. Hand edits still work: **Add widget** places a note, checklist, or table; board and widget names can be corrected inline; and every widget can be dragged, resized, edited, and deleted. Agents need ChatGPT's browser or Canary with the flag.
 
 On viewports narrower than 700px the grid stacks to one column and drag/resize is off, so a phone does not scramble stored layout.
 
 ## What WebMCP tools it exposes
 
-The contract lives in [docs/01-tool-spec.md](docs/01-tool-spec.md). These 15 static tools register on boot.
+The contract lives in [docs/01-tool-spec.md](docs/01-tool-spec.md). These 15 static tools and 3 operate tools register on boot.
 
 | Tool | What it does |
 |---|---|
@@ -66,18 +66,32 @@ Every static mutation also accepts optional `expectedStateVersion` from the late
 `describe_current_state`. If the human or another agent changed the board in between, it returns
 `STALE_STATE` without overwriting that work.
 
+**Operate tools.** `snapshot`, `query`, and `act` come from [UI SDK](https://ui-sdk.dev)'s agent bridge.
+They let an agent see and use the controls inside widgets.
+Today that is the checklist checkbox: `act` with `{ "ref": "Book venue", "action": "setChecked", "args": [true] }` checks the item off.
+One `act` call is one activity entry, ending in `(via act)`, and one `undo` step.
+`act` also takes optional `rationale` and `expectedStateVersion`.
+App controls, such as the header and the activity footer, are hidden from these tools.
+
 **Minted tools.** After `create_form_tool` on a form with `reading` (number, required) and `context` (`fasting` or `after_meal`), the page registers `log_blood_sugar`. One call appends one validated row. The form header shows a ⚡ token with that name. The tool survives reload until the form is deleted or `remove_minted_tool` runs.
 
 ## Run locally
 
+Chameleon uses npm, so installs, tests, builds, the dev server, and deploys run only inside the `chameleon` Docker Sandbox.
+[DEVELOPMENT.md](DEVELOPMENT.md) has the full setup.
+
 ```bash
-npm install
-npm run dev        # http://localhost:4711
-npm test
-npm run deploy     # wrangler → Cloudflare Workers
+R=/Users/shiang/projects/ribbons-digital/chameleon
+sbx exec --workdir $R chameleon npm ci
+sbx exec --workdir $R chameleon npm run dev     # http://127.0.0.1:4711 (keep this running)
+sbx exec --workdir $R chameleon npm test
+sbx exec --workdir $R chameleon npm run lint
+sbx exec --workdir $R chameleon npm run build
+sbx exec --workdir $R chameleon npm run deploy  # wrangler → Cloudflare Workers
 ```
 
-`npm run dev` binds port 4711. Isolated verification uses `control-chameleon launch` on a different port.
+The sandbox publishes port 4711 on `127.0.0.1` only.
+The verify skill (`.cursor/skills/verify-chameleon/`) drives that same sandbox server.
 
 ## How state moves
 
@@ -101,6 +115,7 @@ Human drags and agent tool calls share one Immer `produceWithPatches` gate. That
 [Watch the 1:24 demo](public/demo.mp4) (1080p, with voiceover). The live app also serves it at [/demo.mp4](https://chameleon-webmcp.ryan-970.workers.dev/demo.mp4).
 It starts on a blank page, builds a wedding planner, shows human edits in the shared activity log, switches to a job-search board, then builds a health log.
 There, `create_form_tool` turns the form into a new tool, `log_blood_sugar`, and the tool count goes from 15 to 16.
+The video was made before the 3 operate tools were added, so the page now starts at 18.
 The new tool logs a reading and is still there after a reload.
 The footage shows the app's real tools, called by a script through a `document.modelContext` stand-in, not a live AI agent.
 
@@ -110,8 +125,11 @@ Still images live in [docs/gallery](docs/gallery).
 
 | Doc | Contents |
 |---|---|
-| [docs/01-tool-spec.md](docs/01-tool-spec.md) | 15 static tools, schemas, errors, minted-tool lifecycle |
+| [docs/01-tool-spec.md](docs/01-tool-spec.md) | 15 static tools, 3 operate tools, schemas, errors, minted-tool lifecycle |
 | [docs/02-widget-grammar.md](docs/02-widget-grammar.md) | Six widget types and `describe_current_state` payload |
+| [docs/07-ui-sdk-spec.md](docs/07-ui-sdk-spec.md) | Agreed design for composed views and UI SDK controls |
+| [docs/08-ui-sdk-migration-plan.md](docs/08-ui-sdk-migration-plan.md) | Stages for that update and their checks |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Docker Sandbox setup and commands |
 | [docs/03-repo-scaffold.md](docs/03-repo-scaffold.md) | Directory layout and module contracts |
 | [docs/04-build-plan.md](docs/04-build-plan.md) | Day-by-day plan through Sep 3 |
 | [docs/05-demo-script.md](docs/05-demo-script.md) | Timed demo video script |

@@ -1,0 +1,144 @@
+import { z } from 'zod'
+import { useBoardStore } from '../../store/boardStore'
+import {
+  getAgentBridge,
+  UI_SDK_AGENT_TOOLS,
+  type AgentStep,
+  type OperateToolDefinition,
+} from '../../uisdk/agent'
+import { toDraft7Schema } from '../makeTool'
+import type { RegisterableTool } from '../modelContext'
+import { awaitMintedSync } from '../mintedSync'
+import {
+  currentVersion,
+  err,
+  formatZodIssues,
+  staleStateError,
+} from '../result'
+import { ExpectedStateVersion, Rationale } from '../schemas'
+import {
+  OPERATE_TOOL_NAMES,
+  type OperateToolName,
+} from '../staticToolNames'
+
+/** Added to each UI SDK description (spec 6.2). */
+export const OPERATE_DESCRIPTION_SUFFIX =
+  ' Call describe_current_state first. Use this to use controls inside widgets; use the static and view tools to create or restructure widgets.'
+
+const ActExtras = z.object({
+  rationale: Rationale,
+  expectedStateVersion: ExpectedStateVersion,
+})
+
+type InputSchema = RegisterableTool['inputSchema']
+
+function textResult(payload: unknown) {
+  return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }] }
+}
+
+function messageOf(thrown: unknown): string {
+  return thrown instanceof Error ? thrown.message : String(thrown)
+}
+
+function definition(name: OperateToolName): OperateToolDefinition {
+  const found = UI_SDK_AGENT_TOOLS.find((tool) => tool.name === name)
+  if (!found) {
+    throw new Error(`UI SDK agentTools has no "${name}" tool.`)
+  }
+  return found
+}
+
+/** UI SDK's `act` schema, plus Chameleon's optional `rationale` and `expectedStateVersion`. */
+function actInputSchema(base: Record<string, unknown>): InputSchema {
+  const extras = toDraft7Schema(ActExtras) as {
+    properties: Record<string, unknown>
+  }
+  return {
+    ...base,
+    properties: {
+      ...(base.properties as Record<string, unknown>),
+      ...extras.properties,
+    },
+  } as InputSchema
+}
+
+// One `act` call at a time: each call is one act group in the gate, so a
+// second call must not open its group while the first is still running.
+let actQueue: Promise<unknown> = Promise.resolve()
+
+async function runAct(raw: unknown) {
+  const input =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const { rationale, expectedStateVersion, ...call } = input
+  const extras = ActExtras.safeParse({ rationale, expectedStateVersion })
+  if (!extras.success) {
+    return err(
+      'INVALID_INPUT',
+      'Arguments failed schema validation.',
+      formatZodIssues(extras.error),
+    )
+  }
+  // Checked before any step runs, so a stale call changes nothing.
+  const stale = staleStateError(extras.data.expectedStateVersion)
+  if (stale) return stale
+
+  const store = useBoardStore.getState()
+  store.beginActGroup(extras.data.rationale)
+  let result: Record<string, unknown>
+  try {
+    result = await getAgentBridge().act(call as { steps: AgentStep[] })
+  } catch (thrown) {
+    result = { ok: false, error: { step: 0, message: messageOf(thrown) } }
+  } finally {
+    useBoardStore.getState().endActGroup()
+  }
+  return { ...result, stateVersion: currentVersion() }
+}
+
+function makeOperateTool(name: OperateToolName): RegisterableTool {
+  const base = definition(name)
+  const annotations = {
+    readOnlyHint: name === 'snapshot',
+    untrustedContentHint: true,
+  }
+  const description = `${base.description}${OPERATE_DESCRIPTION_SUFFIX}`
+
+  if (name === 'act') {
+    return {
+      name,
+      description,
+      annotations,
+      inputSchema: actInputSchema(base.inputSchema),
+      async execute(raw) {
+        const run = actQueue.then(() => runAct(raw))
+        actQueue = run.catch(() => undefined)
+        const result = await run
+        await awaitMintedSync()
+        return textResult(result)
+      },
+    }
+  }
+
+  return {
+    name,
+    description,
+    annotations,
+    inputSchema: base.inputSchema as InputSchema,
+    async execute(raw) {
+      const bridge = getAgentBridge()
+      try {
+        return textResult(
+          name === 'snapshot'
+            ? bridge.snapshot()
+            : await bridge.query((raw ?? {}) as Parameters<typeof bridge.query>[0]),
+        )
+      } catch (thrown) {
+        return textResult({ error: messageOf(thrown) })
+      }
+    },
+  }
+}
+
+export const OPERATE_TOOLS: RegisterableTool[] = OPERATE_TOOL_NAMES.map(
+  makeOperateTool,
+)

@@ -1,5 +1,4 @@
 import { Button } from '@astryxdesign/core/Button'
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { List, ListItem } from '@astryxdesign/core/List'
@@ -10,7 +9,8 @@ import { VStack } from '@astryxdesign/core/VStack'
 import { useState } from 'react'
 import { LIMITS } from '../model/limits'
 import type { ChecklistWidget as ChecklistWidgetModel, Row } from '../model/types'
-import { humanAddRow, humanDeleteRow, humanUpdateCell } from '../store/human'
+import { humanAddRow, humanDeleteRow, updateCellAs } from '../store/human'
+import { AgentCheckbox } from '../uisdk/AgentCheckbox'
 import { useBoardDensity } from './density'
 
 function sortItems(rows: Row[], sortBy: ChecklistWidgetModel['config']['sortBy']): Row[] {
@@ -78,12 +78,12 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
                 label={label}
                 description={due ? `Due ${due}` : undefined}
                 startContent={
-                  <CheckboxInput
+                  <AgentCheckbox
                     label={`Mark ${label} done`}
-                    isLabelHidden
-                    value={row.done === true}
-                    onChange={(isChecked) => {
-                      humanUpdateCell(
+                    checked={row.done === true}
+                    onCheckedChange={(isChecked, actor) => {
+                      updateCellAs(
+                        actor,
                         widget.id,
                         row._id,
                         doneField,

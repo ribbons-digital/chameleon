@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Launch Chameleon with `control-chameleon launch` so Vite listens on `http://127.0.0.1:$CHAMELEON_VERIFY_PORT/` (default 14711).
+- Start the sandbox dev server (`DEVELOPMENT.md`), then run `control-chameleon launch` inside the sandbox. The page is at `http://127.0.0.1:4711/`.
 - Use a unique `CHAMELEON_VERIFY_RUN` per concurrent job. The Chrome profile is `/tmp/chameleon-verify/<run>/chrome-profile`.
 - Put `.cursor/skills/verify-chameleon/scripts` on `PATH`.
 - Run `control-chameleon doctor --expect-empty` and require the `CHAMELEON` mark, `Untitled workspace`, heading `What are you working on?`, empty activity copy, and a footer matching `state vN · 0 commands`.

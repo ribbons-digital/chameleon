@@ -1,10 +1,10 @@
 import type { InputSchema } from '@mcp-b/webmcp-types'
 import { z } from 'zod'
 import {
-  currentVersion,
   err,
   formatZodIssues,
   safeRun,
+  staleStateError,
   type ToolErr,
   type ToolOk,
 } from './result'
@@ -54,19 +54,7 @@ export function makeTool<I>(def: {
             ? (parsed.data as { expectedStateVersion?: number })
                 .expectedStateVersion
             : undefined
-        const current = currentVersion()
-        result =
-          expected !== undefined && expected !== current
-            ? err(
-                'STALE_STATE',
-                `Expected stateVersion ${expected}, but the board is now at ${current}.`,
-                {
-                  expectedStateVersion: expected,
-                  currentStateVersion: current,
-                },
-                current,
-              )
-            : safeRun(() => def.handler(parsed.data))
+        result = staleStateError(expected) ?? safeRun(() => def.handler(parsed.data))
       }
       await awaitMintedSync()
       return { content: [{ type: 'text', text: JSON.stringify(result) }] }

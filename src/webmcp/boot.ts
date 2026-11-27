@@ -7,6 +7,7 @@ import {
 } from './modelContext'
 import { syncMintedRegistry, watchMintedTools } from './minted'
 import { STATIC_TOOLS } from './tools'
+import { OPERATE_TOOLS } from './tools/operate'
 
 export type BootResult = {
   registry: ToolRegistry
@@ -28,7 +29,7 @@ export async function bootWebmcp(
 
   const { source } = detectModelContext()
 
-  for (const tool of STATIC_TOOLS) {
+  for (const tool of [...STATIC_TOOLS, ...OPERATE_TOOLS]) {
     if (registry.has(tool.name)) continue
     await registry.register(tool)
   }

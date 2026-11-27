@@ -288,6 +288,22 @@ export function humanUpdateCell(
   value: unknown,
   summary?: string,
 ): { ok: true } | { ok: false; message: string } {
+  return updateCellAs('human', widgetId, rowId, field, value, summary)
+}
+
+/**
+ * Edit one cell for whichever actor made the change. A UI SDK control calls
+ * this from its change callback, where `source: "agent"` means the agent
+ * acted through `act` (see src/uisdk/source.ts).
+ */
+export function updateCellAs(
+  actor: Actor,
+  widgetId: string,
+  rowId: string,
+  field: Field,
+  value: unknown,
+  summary?: string,
+): { ok: true } | { ok: false; message: string } {
   const widget = widgetById(widgetId)
   if (!widget || widget.type === 'note' || !widget.dataset) {
     return { ok: false, message: 'This widget has no dataset.' }
@@ -297,7 +313,7 @@ export function humanUpdateCell(
   const timestamp = now()
   mutate(
     {
-      actor: 'human',
+      actor,
       action: 'update_rows',
       summary: summary ?? `Edited “${widget.title}”`,
     },
@@ -309,7 +325,7 @@ export function humanUpdateCell(
       if (result.value === undefined) delete row[field.key]
       else row[field.key] = result.value
       row._updatedAt = timestamp
-      stamp(target, 'human', timestamp)
+      stamp(target, actor, timestamp)
     },
   )
   return { ok: true }

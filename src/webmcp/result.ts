@@ -106,6 +106,26 @@ export function err(
   return result
 }
 
+/**
+ * The STALE_STATE refusal for a call whose `expectedStateVersion` no longer
+ * matches the board, or `undefined` when the call may run.
+ */
+export function staleStateError(
+  expected: number | undefined,
+): ToolErr | undefined {
+  const current = currentVersion()
+  if (expected === undefined || expected === current) return undefined
+  return err(
+    'STALE_STATE',
+    `Expected stateVersion ${expected}, but the board is now at ${current}.`,
+    {
+      expectedStateVersion: expected,
+      currentStateVersion: current,
+    },
+    current,
+  )
+}
+
 export function formatZodIssues(error: ZodError): unknown {
   return error.flatten()
 }

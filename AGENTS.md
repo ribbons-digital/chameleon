@@ -31,3 +31,14 @@ MORE CLI:
   swizzle <Name>     eject component source for deep customization
   upgrade --apply    run after any @astryxdesign/core bump
 <!-- ASTRYX:END -->
+
+## UI SDK (`src/uisdk/` only)
+
+- Only `src/uisdk/` imports `@ui-sdk/*`. `tests/uisdk/containment.test.ts` enforces this.
+- Before you use UI SDK, read `node_modules/@ui-sdk/react/docs/llms.txt` and the agent docs at https://ui-sdk.dev/docs/agents/llms.txt.
+- Astryx is the look; UI SDK is the behavior. Use Astryx tokens and Astryx visuals (for example `useIndicator`) inside UI SDK parts.
+- Exception to "No <div>": inside `src/uisdk/` only, a UI SDK part may render its own element, and a raw `<span>` may hold an Astryx visual.
+  Reason: Astryx `CheckboxInput` does not forward props and the ref to one DOM element, so it cannot be a UI SDK part's `render` element.
+  Astryx `Button` does forward them to its `<button>`.
+- Style those elements with tokens only (`var(--color-*)`, `var(--radius-*)`, `var(--spacing-*)`). No raw hex or px.
+- A UI SDK change callback's `details.source === "agent"` means actor `agent`; use `actorFromSource` from `src/uisdk/source.ts`.

@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-import { spawn, execSync } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
-  appendFileSync,
   rmSync,
-  openSync,
-  closeSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -17,7 +14,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const SKILL_DIR = resolve(SCRIPT_DIR, '..')
-const DEFAULT_PORT = 14711
+const DEFAULT_PORT = 4711
+const SANDBOX_HINT =
+  'Run control-chameleon inside the chameleon Docker Sandbox: sbx exec --workdir <repo> chameleon .cursor/skills/verify-chameleon/scripts/control-chameleon <command>. See DEVELOPMENT.md.'
 const READY_TIMEOUT_MS = 60_000
 const ACTION_TIMEOUT_MS = 15_000
 const EMPTY_ACTIVITY =
@@ -34,10 +33,10 @@ function usage() {
   process.stdout.write(`Usage: control-chameleon <command>
 
 Commands:
-  launch                 Start an isolated Vite instance and a fresh Chrome profile
+  launch                 Check the sandbox dev server and make a fresh Chrome profile
   doctor [--expect-empty|--expect-sample] Check that this run's instance is healthy
   status                 Print the run state JSON
-  cleanup                Stop processes this run started (keeps artifacts)
+  cleanup                Delete this run's Chrome profile and state (keeps artifacts)
   browser click --role <role> --name <name>
   browser click --text <text>
   browser assert --text <text>
@@ -69,7 +68,7 @@ Follow-up flags (same Chrome session as the action):
 
 Env:
   CHAMELEON_VERIFY_RUN     Run id (default: default)
-  CHAMELEON_VERIFY_PORT    Vite port (default: ${DEFAULT_PORT})
+  CHAMELEON_VERIFY_PORT    Sandbox dev server port (default: ${DEFAULT_PORT})
   CHAMELEON_VERIFY_DIR     Scratch dir (default: /tmp/chameleon-verify/<run>)
   CHAMELEON_VERIFY_REPO    Chameleon repo root
   CHAMELEON_VERIFY_HEADED  1 to show Chrome
@@ -129,21 +128,10 @@ function runConfig() {
     runId,
     dir,
     statePath: join(dir, 'state.json'),
-    viteLog: join(dir, 'vite.log'),
     userDataDir: join(dir, 'chrome-profile'),
     port,
     url: `http://127.0.0.1:${port}/`,
     headed: process.env.CHAMELEON_VERIFY_HEADED === '1',
-  }
-}
-
-function alive(pid) {
-  if (!pid) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
   }
 }
 
@@ -204,49 +192,6 @@ async function waitForHttp(url, timeoutMs) {
     await sleep(200)
   }
   fail(`Timed out waiting for ${url}`, last)
-}
-
-function spawnLogged(command, args, { cwd, logPath }) {
-  mkdirSync(dirname(logPath), { recursive: true })
-  appendFileSync(logPath, `\n$ ${command} ${args.join(' ')}\n`)
-  const fd = openSync(logPath, 'a')
-  const child = spawn(command, args, {
-    cwd,
-    detached: true,
-    stdio: ['ignore', fd, fd],
-    env: process.env,
-  })
-  child.unref()
-  closeSync(fd)
-  return child
-}
-
-function killPid(pid) {
-  if (!alive(pid)) return
-  try {
-    process.kill(-pid, 'SIGTERM')
-  } catch {
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch {
-      return
-    }
-  }
-}
-
-async function waitDead(pid, timeoutMs) {
-  const start = Date.now()
-  while (alive(pid) && Date.now() - start < timeoutMs) await sleep(100)
-  if (!alive(pid)) return
-  try {
-    process.kill(-pid, 'SIGKILL')
-  } catch {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      /* already gone */
-    }
-  }
 }
 
 function viewportFromFlags(flags) {
@@ -344,53 +289,42 @@ async function maybeFollowup(page, flags) {
   return extra
 }
 
+/**
+ * The harness runs Node and Playwright, so it must run inside the chameleon
+ * Docker Sandbox, never on the host Mac. The sandbox is Linux.
+ */
+function requireSandbox() {
+  if (process.platform === 'darwin') fail('This is the host Mac.', SANDBOX_HINT)
+}
+
 async function launch() {
   const repo = findRepoRoot()
   const cfg = runConfig()
-  if (cfg.port === 4711) {
-    fail(
-      'Refusing port 4711. That is the human `npm run dev` port. Use CHAMELEON_VERIFY_PORT (default 14711) so this run cannot steal a shared session.',
-    )
-  }
   const existing = readState(cfg, { required: false })
-  if (existing && alive(existing.vitePid)) {
+  if (existing) {
     fail(
-      `Run "${cfg.runId}" is already live at ${existing.url}. Drive that instance, or run cleanup first.`,
+      `Run "${cfg.runId}" already has state at ${cfg.statePath}. Drive that run, or run cleanup first.`,
       JSON.stringify(existing, null, 2),
     )
   }
-  if (!existsSync(join(repo, 'node_modules', 'vite'))) {
-    execSync('npm install', { cwd: repo, stdio: 'inherit' })
+  // The dev server is the sandbox's own `npm run dev` (DEVELOPMENT.md). Each
+  // run gets its own Chrome profile, so runs never share board state.
+  try {
+    await waitForHttp(cfg.url, READY_TIMEOUT_MS)
+  } catch {
+    fail(
+      `No dev server at ${cfg.url}. Start it in the sandbox first: sbx exec --workdir ${repo} chameleon npm run dev`,
+    )
   }
   ensureHarnessInstalled()
   mkdirSync(cfg.dir, { recursive: true })
   rmSync(cfg.userDataDir, { recursive: true, force: true })
   mkdirSync(cfg.userDataDir, { recursive: true })
 
-  const vite = spawnLogged(
-    process.execPath,
-    [
-      join(repo, 'node_modules/vite/bin/vite.js'),
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(cfg.port),
-      '--strictPort',
-    ],
-    { cwd: repo, logPath: cfg.viteLog },
-  )
-  try {
-    await waitForHttp(cfg.url, READY_TIMEOUT_MS)
-  } catch (err) {
-    killPid(vite.pid)
-    throw err
-  }
-
   const state = {
     runId: cfg.runId,
     url: cfg.url,
     port: cfg.port,
-    vitePid: vite.pid,
     userDataDir: cfg.userDataDir,
     dir: cfg.dir,
     repo,
@@ -398,7 +332,7 @@ async function launch() {
   }
   writeState(cfg, state)
   process.stdout.write(
-    `${JSON.stringify({ ok: true, command: 'launch', url: state.url, runId: state.runId, vitePid: state.vitePid, userDataDir: state.userDataDir }, null, 2)}\n`,
+    `${JSON.stringify({ ok: true, command: 'launch', url: state.url, runId: state.runId, userDataDir: state.userDataDir }, null, 2)}\n`,
   )
 }
 
@@ -410,8 +344,8 @@ async function doctor(flags) {
       `State URL ${state.url} does not match this run's URL ${cfg.url}. Do not drive a different instance.`,
     )
   }
-  if (!alive(state.vitePid)) fail(`Vite pid ${state.vitePid} is not running. Launch again.`)
-  const res = await fetch(state.url)
+  const res = await fetch(state.url).catch(() => undefined)
+  if (!res) fail(`No dev server at ${state.url}. Start it in the sandbox (DEVELOPMENT.md).`)
   if (!res.ok) fail(`GET ${state.url} returned HTTP ${res.status}`)
   const pageInfo = await withPage(state, async (page) => {
     const chameleon = await page.getByText('CHAMELEON', { exact: true }).isVisible()
@@ -754,11 +688,7 @@ async function browserCommand(subcommand, flags) {
 
 async function cleanup() {
   const cfg = runConfig()
-  const state = readState(cfg, { required: false })
-  if (state) {
-    killPid(state.vitePid)
-    await waitDead(state.vitePid, 5_000)
-  }
+  // The dev server belongs to the sandbox session, so cleanup leaves it running.
   rmSync(cfg.userDataDir, { recursive: true, force: true })
   if (existsSync(cfg.statePath)) rmSync(cfg.statePath)
   process.stdout.write(
@@ -770,7 +700,7 @@ function status() {
   const cfg = runConfig()
   const state = readState(cfg, { required: false })
   process.stdout.write(
-    `${JSON.stringify({ ok: true, command: 'status', runId: cfg.runId, live: Boolean(state && alive(state.vitePid)), state }, null, 2)}\n`,
+    `${JSON.stringify({ ok: true, command: 'status', runId: cfg.runId, live: Boolean(state), state }, null, 2)}\n`,
   )
 }
 
@@ -782,6 +712,7 @@ if (!command || command === 'help' || flags.help) {
 }
 
 try {
+  requireSandbox()
   if (command === 'launch') await launch()
   else if (command === 'doctor') await doctor(flags)
   else if (command === 'cleanup') await cleanup()

@@ -26,6 +26,27 @@ enablePatches()
 
 const now = () => new Date().toISOString()
 
+/**
+ * An open `act` group (spec 6.2). While it is open, every agent mutation
+ * applies to the board at once, but its log entry waits: the group closes
+ * into one command, so one `act` call is one log entry and one undo step.
+ * Kept outside the store state so it is never persisted.
+ */
+type ActGroup = {
+  rationale?: string
+  summaries: string[]
+  actions: string[]
+  inversePatches: Command['inversePatches']
+}
+
+let openActGroup: ActGroup | undefined
+
+export const VIA_ACT_SUFFIX = ' (via act)'
+
+export function actGroupIsOpen(): boolean {
+  return openActGroup !== undefined
+}
+
 function commandPatchesAreSafe(command: Command): boolean {
   return !command.inversePatches.some((patch) =>
     patch.path.includes('content'),
@@ -43,6 +64,10 @@ type BoardStore = {
   reset: () => void
   loadSample: () => void
   resetHumanEditCount: () => number
+  /** Starts collecting agent mutations into one `act` command. */
+  beginActGroup: (rationale?: string) => void
+  /** Writes the collected `act` command, if anything changed. Returns it. */
+  endActGroup: () => Command | undefined
 }
 
 export const useBoardStore = create<BoardStore>()(
@@ -81,6 +106,17 @@ export const useBoardStore = create<BoardStore>()(
           return nextVersion
         }
         nextVersion = document.stateVersion
+        if (openActGroup && meta.actor === 'agent') {
+          // Later inverse patches go first, so undo rewinds the newest step first.
+          openActGroup.inversePatches = [
+            ...inversePatches,
+            ...openActGroup.inversePatches,
+          ]
+          openActGroup.summaries.push(meta.summary)
+          openActGroup.actions.push(meta.action)
+          set({ document })
+          return nextVersion
+        }
         const command: Command = {
           ...meta,
           seq: nextVersion,
@@ -143,6 +179,8 @@ export const useBoardStore = create<BoardStore>()(
         // agent holding an older snapshot can detect that the human replaced
         // the board.
         const version = get().document.stateVersion + 1
+        // A reset replaces the board, so an open act group has nothing left to undo.
+        openActGroup = undefined
         const document = structuredClone(initialDocument)
         document.stateVersion = version
         set({
@@ -162,6 +200,39 @@ export const useBoardStore = create<BoardStore>()(
           },
         )
       },
+      beginActGroup: (rationale) => {
+        openActGroup = {
+          rationale,
+          summaries: [],
+          actions: [],
+          inversePatches: [],
+        }
+      },
+
+      endActGroup: () => {
+        const group = openActGroup
+        openActGroup = undefined
+        if (!group || group.summaries.length === 0) return undefined
+        const current = get()
+        const kinds = [...new Set(group.actions)]
+        const command: Command = {
+          seq: current.document.stateVersion,
+          at: now(),
+          actor: 'agent',
+          action: kinds.length === 1 ? kinds[0] : 'act',
+          summary: `${group.summaries.join('; ')}${VIA_ACT_SUFFIX}`,
+          rationale: group.rationale,
+          inversePatches: group.inversePatches,
+          undone: false,
+        }
+        set({
+          commands: [...current.commands, command].slice(
+            -LIMITS.commandLogEntries,
+          ),
+        })
+        return command
+      },
+
       resetHumanEditCount: () => {
         const current = get().document.humanEditsSinceLastDescribe
         set((state) => ({

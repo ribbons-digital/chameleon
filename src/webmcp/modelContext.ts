@@ -50,7 +50,7 @@ type ContextWithLegacyUnregister = ModelContext & {
 
 export type RegisterableTool = Pick<
   ModelContextTool,
-  'name' | 'description' | 'execute'
+  'name' | 'description' | 'execute' | 'annotations'
 > & {
   inputSchema: InputSchema
 }

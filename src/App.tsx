@@ -28,7 +28,7 @@ import {
   getModelContextSource,
   WEBMCP_ENABLE_HINT,
 } from './webmcp/modelContext'
-import { STATIC_TOOL_NAMES } from './webmcp/tools'
+import { ALWAYS_REGISTERED_TOOL_COUNT } from './webmcp/staticToolNames'
 
 const THEMES: Record<ThemeName, DefinedTheme> = {
   neutral: neutralTheme,
@@ -58,7 +58,7 @@ function App() {
   const webmcpSource = getModelContextSource()
   const persistHealth = usePersistHealth()
   const hosted = Boolean(webmcpSource)
-  const toolCount = STATIC_TOOL_NAMES.length + mintedCount
+  const toolCount = ALWAYS_REGISTERED_TOOL_COUNT + mintedCount
 
   return (
     <Theme theme={THEMES[boardTheme.name]} mode={boardTheme.mode}>
@@ -69,12 +69,14 @@ function App() {
         xstyle={styles.shell}
       >
         <VStack gap={0} xstyle={styles.page}>
+          {/* App controls stay out of the operate tools' view (spec 6.2). */}
           <HStack
             hAlign="between"
             vAlign="center"
             wrap="wrap"
             gap={4}
             xstyle={styles.header}
+            data-agent-hidden
           >
             <VStack gap={1}>
               <Text type="label" color="accent" weight="semibold">
@@ -140,6 +142,7 @@ function App() {
             wrap="wrap"
             gap={2}
             xstyle={styles.activity}
+            data-agent-hidden
           >
             <ActivityDrawer />
             <Text type="code" color="secondary">

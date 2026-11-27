@@ -13,10 +13,11 @@ import type { RegisterableTool } from './modelContext'
 import { queueMintedSync } from './mintedSync'
 import { ToolRegistry } from './registry'
 import { err, ok } from './result'
-import { STATIC_TOOL_NAMES } from './staticToolNames'
+import { OPERATE_TOOL_NAMES, STATIC_TOOL_NAMES } from './staticToolNames'
 
 export const RESERVED_TOOL_NAMES = new Set<string>([
   ...STATIC_TOOL_NAMES,
+  ...OPERATE_TOOL_NAMES,
   'undo',
   'redo',
   'help',

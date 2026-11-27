@@ -566,6 +566,41 @@ const UndoInput = z.object({
 
 ---
 
+## 3A. Operate tools (3 tools)
+
+The page also registers `snapshot`, `query`, and `act` on every load, so a fresh page has 18 tools.
+They come from UI SDK's `agentTools` and register through our own registry (`src/webmcp/registry.ts`), so they keep the string-schema fallback.
+Chameleon does not use UI SDK's `registerTools`.
+The definitions live in `src/webmcp/tools/operate.ts`; the bridge lives in `src/uisdk/agent.ts`.
+
+- Each description is UI SDK's own text plus one added sentence: "Call describe_current_state first. Use this to use controls inside widgets; use the static and view tools to create or restructure widgets."
+- They see only UI SDK controls. Today that is the checklist checkbox (`Mark <item> done`).
+- App controls (the header with Add widget and Reset canvas, and the activity footer) sit inside `data-agent-hidden`.
+- The bridge's `allow` refuses any step on a control marked `data-agent-confirm`.
+
+### 3A.1 `act` (mutate)
+
+Input is UI SDK's `{ steps: Array<{ ref, action, args? }> }`, plus Chameleon's optional `rationale` and `expectedStateVersion`.
+A stale `expectedStateVersion` returns `STALE_STATE` in the standard envelope before any step runs.
+
+One `act` call is one command-log entry and one undo step:
+
+- Each control's change callback with `source: "agent"` calls the gate with actor `agent`.
+- The gate holds the log entry until the call ends (`beginActGroup` / `endActGroup` in `src/store/boardStore.ts`).
+- The entry's `action` is the underlying command, such as `update_rows`, or `act` when several kinds ran.
+- Its summary joins the step summaries with `; ` and ends with `(via act)`, for example `Checked off “Book venue” in Venue checklist (via act)`.
+- Steps that ran before a failure stay applied, and one `undo` reverts them all.
+- `act` calls run one at a time.
+
+**Returns**: UI SDK's act result (`ok`, `steps`, `values`, `appeared`, and `error` on failure), plus `stateVersion`.
+
+### 3A.2 `snapshot` and `query` (read)
+
+Input and result are UI SDK's own.
+A thrown error returns `{ error: string }`.
+
+---
+
 ## 4. Minted tools — full lifecycle
 
 ### 4.1 Schema derivation (`webmcp/minted.ts`)

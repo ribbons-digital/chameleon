@@ -7,31 +7,49 @@ description: Drive the Chameleon Vite/React canvas the way a user does. Open or 
 
 Chameleon is a single-route web canvas. A user sees a header with Add widget, Rename board, Undo last change, and Reset canvas; an empty canvas with copy-prompt buttons; Show activity; and a footer version line. There is no login. State lives in the browser under localStorage key `chameleon-board-v1`. `Load a sample board` places a note and a table so hand-edit recipes have widgets.
 
-This skill is for agents that need to prove a change on the running page. Unit tests in `tests/` do not count as proof. Do not call Zustand setters, do not seed localStorage by hand, and do not drive `http://localhost:4711` unless this run launched it (it did not: launch refuses 4711).
+This skill is for agents that need to prove a change on the running page. Unit tests in `tests/` do not count as proof. Do not call Zustand setters, do not seed localStorage by hand, and do not drive a board whose Chrome profile this run did not make.
 
-WebMCP tools (`document.modelContext`) are not a user path in this browser. Stable Chrome here shows the dismissable `WebMCP not detected in this browser` banner and a token like `15 tools ready`. Do not treat tool calls as verification of the canvas. The header `Add widget` menu places a note, checklist, or table by hand (titles `New note`, `New checklist`, `New table`); kanban, chart, and form widgets still need an agent host and are out of scope for this skill.
+WebMCP tools (`document.modelContext`) are not a user path in this browser. Stable Chrome here shows the dismissable `WebMCP not detected in this browser` banner and a token like `18 tools ready`. Do not treat tool calls as verification of the canvas. The header `Add widget` menu places a note, checklist, or table by hand (titles `New note`, `New checklist`, `New table`); kanban, chart, and form widgets still need an agent host and are out of scope for this skill.
 
 Each `browser` command opens Chrome against this run's profile, does the work, and closes it. Open editors, menus, and the activity list are React state, not persisted. Finish those in one command (`browser note`, `browser cell`, `browser menu`, `browser rename`, `browser rename-widget`, or a click with follow-up flags). Layout, cells, and the command log persist, so drag, reload, and undo can be separate commands.
 
 ## Launch
 
-From the repo root:
+Chameleon uses npm, so this harness (Node and Playwright) runs only inside the `chameleon` Docker Sandbox, never on the host Mac.
+It refuses to run on macOS.
+`DEVELOPMENT.md` has the sandbox name, its workspace, and the dev server commands.
 
-```bash
-export PATH="$PWD/.cursor/skills/verify-chameleon/scripts:$PATH"
-export CHAMELEON_VERIFY_RUN="${CHAMELEON_VERIFY_RUN:-$(date +%s)}"
-export CHAMELEON_VERIFY_PORT="${CHAMELEON_VERIFY_PORT:-14711}"
-npm install
-control-chameleon launch
-```
+1. Start the dev server in the sandbox, in its own terminal, and leave it running.
+   A local sandbox stops when no `sbx exec` is attached, so this foreground command also keeps the sandbox up.
 
-Ready when `control-chameleon launch` prints `"ok": true` and `"url": "http://127.0.0.1:<port>/"`. Vite is bound to 127.0.0.1. The first `doctor` or `browser` command opens Chrome against a disposable profile at `/tmp/chameleon-verify/<run>/chrome-profile`.
+   ```bash
+   sbx exec --workdir /Users/shiang/projects/ribbons-digital/chameleon chameleon npm run dev
+   ```
 
-If the repo `node_modules` or the harness `scripts/node_modules` are missing, `launch` runs `npm install` for each.
+2. Run each harness command through `sbx exec`, from the host:
 
-Teardown is `control-chameleon cleanup`. It kills the Vite pid recorded in the run state and deletes that run's Chrome profile. It does not delete `.cursor/skills/verify-chameleon/artifacts/`.
+   ```bash
+   CC="sbx exec --workdir /Users/shiang/projects/ribbons-digital/chameleon -e CHAMELEON_VERIFY_RUN=${CHAMELEON_VERIFY_RUN:-$(date +%s)} chameleon .cursor/skills/verify-chameleon/scripts/control-chameleon"
+   $CC launch
+   ```
 
-Default port is 14711. Launch exits if `CHAMELEON_VERIFY_PORT=4711` because that is the human `npm run dev` port. Two runs can coexist: give each a distinct `CHAMELEON_VERIFY_RUN` and `CHAMELEON_VERIFY_PORT`. Never attach to an instance whose `state.json` this run did not write.
+Ready when `launch` prints `"ok": true` and `"url": "http://127.0.0.1:4711/"`.
+`launch` does not start a server.
+It checks that the sandbox dev server answers, and it makes a fresh Chrome profile at `/tmp/chameleon-verify/<run>/chrome-profile` inside the sandbox.
+If the harness `scripts/node_modules` is missing, `launch` runs `npm install` for it, inside the sandbox.
+Chrome must exist inside the sandbox; set `CHROME_PATH` if it is not at a listed path.
+
+Teardown is `control-chameleon cleanup`.
+It deletes the run's Chrome profile and state, and leaves the dev server running.
+It does not delete `.cursor/skills/verify-chameleon/artifacts/`.
+
+Runs share the one sandbox dev server, but each run has its own Chrome profile, so board state never mixes.
+Give each run a distinct `CHAMELEON_VERIFY_RUN`.
+`CHAMELEON_VERIFY_PORT` picks a different sandbox port only when a second server runs there.
+Never drive a run whose `state.json` this run did not write.
+
+For a check from the host Mac, open `http://127.0.0.1:4711` in a host browser.
+The sandbox publishes that port on host loopback only.
 
 ## Doctor
 
@@ -45,8 +63,7 @@ Doctor is read-only. Run it first whenever the page looks wrong.
 
 It checks:
 
-- The Vite pid in `/tmp/chameleon-verify/<run>/state.json` is alive.
-- `GET` of that state's URL returns HTTP 2xx.
+- `GET` of the URL in `/tmp/chameleon-verify/<run>/state.json` returns HTTP 2xx.
 - The page shows the `CHAMELEON` mark, a region named `Widget canvas`, and buttons named `Add widget`, `Rename board`, `Undo last change`, and `Reset canvas`.
 - The URL and profile match this run. If they do not, stop. That is someone else's session.
 
@@ -90,7 +107,7 @@ Stable handles:
 | After delete widget | `Latest: Removed “A canvas that listens”` |
 | After undo | `Latest: Undid: Moved “A canvas that listens”` |
 | Version line | `state vN · M commands` |
-| Unhosted token | `15 tools ready` |
+| Unhosted token | `18 tools ready` (15 static tools and 3 operate tools) |
 | Unhosted banner | `WebMCP not detected in this browser` |
 | Banner dismiss | button `Dismiss` |
 | Delete widget | button `Delete A canvas that listens` |
@@ -149,10 +166,12 @@ Do not write localStorage yourself, do not use Vitest as the live proof, and do 
 ## Cleanup
 
 ```bash
-control-chameleon cleanup
+$CC cleanup
 ```
 
-Kills the Vite pid from this run's `state.json`. Deletes `/tmp/chameleon-verify/<run>/chrome-profile` and `state.json`. Leaves `artifacts/` in place. After cleanup, confirm the screenshot and ARIA files still exist.
+Deletes `/tmp/chameleon-verify/<run>/chrome-profile` and `state.json` inside the sandbox.
+Leaves the dev server and `artifacts/` in place.
+After cleanup, confirm the screenshot and ARIA files still exist.
 
 If launch or doctor fails, run cleanup before retrying the same run id so the next launch can recreate the profile.
 

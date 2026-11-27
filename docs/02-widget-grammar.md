@@ -124,6 +124,10 @@ const ChecklistConfig = z.object({
 
 Human affordances: checkbox toggle, inline text edit, add-item input, due-date picker.
 
+The checkbox is a UI SDK Checkbox (`src/uisdk/AgentCheckbox.tsx`) with the Astryx checkbox look, so the operate tools can see it.
+Its accessible name is `Mark <item> done`.
+A change with `source: "agent"` logs actor `agent`; any other source logs actor `human`.
+
 ### 3.4 `chart`
 
 Recharts renderer over its own dataset or another widget's.
