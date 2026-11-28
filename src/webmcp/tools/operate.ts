@@ -94,10 +94,31 @@ async function runAct(raw: unknown) {
     entries = useBoardStore.getState().endActGroup().entries
   }
   return {
-    ...result,
+    ...withExplainedRefusal(result),
     ...(entries > 1 ? { note: splitNote(entries) } : {}),
     stateVersion: currentVersion(),
   }
+}
+
+const REFUSED_CONFIRM = /The person said no to "([^"]*)"\./
+
+/**
+ * `allow` refuses every step on a control marked `data-agent-confirm`
+ * (src/uisdk/agent.ts), and the bridge words that as if the person said no.
+ * Nobody was asked, so say what to do instead (spec 6.2).
+ */
+export function explainRefusal(message: string): string {
+  return message.replace(
+    REFUSED_CONFIRM,
+    (_all, confirm: string) =>
+      `Needs a person: "${confirm}". The act tool never does this. Ask the person to do it on the board, or use delete_rows for a row or remove_widget for a widget; undo can reverse those.`,
+  )
+}
+
+function withExplainedRefusal(result: Record<string, unknown>): Record<string, unknown> {
+  const error = result.error as { step?: number; message?: unknown } | undefined
+  if (!error || typeof error.message !== 'string') return result
+  return { ...result, error: { ...error, message: explainRefusal(error.message) } }
 }
 
 /** Shown when another change landed while this act call ran (spec 6.2). */

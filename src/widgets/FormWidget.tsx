@@ -1,29 +1,28 @@
 import * as stylex from '@stylexjs/stylex'
 import { Banner } from '@astryxdesign/core/Banner'
-import { Button } from '@astryxdesign/core/Button'
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import { DateInput } from '@astryxdesign/core/DateInput'
-import {
-  DateTimeInput,
-  type ISODateTimeString,
-} from '@astryxdesign/core/DateTimeInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FormLayout } from '@astryxdesign/core/FormLayout'
 import { List, ListItem } from '@astryxdesign/core/List'
-import { MultiSelector } from '@astryxdesign/core/MultiSelector'
-import { NumberInput } from '@astryxdesign/core/NumberInput'
-import { Selector } from '@astryxdesign/core/Selector'
 import { Text } from '@astryxdesign/core/Text'
-import { TextInput } from '@astryxdesign/core/TextInput'
-import { TimeInput, type ISOTimeString } from '@astryxdesign/core/TimeInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { toLocalDateTime, withLocalOffset } from '../model/fields'
-import type { Field, FormWidget as FormWidgetModel, Widget } from '../model/types'
+import type { Actor, Field, FormWidget as FormWidgetModel, Widget } from '../model/types'
 import { useBoardStore } from '../store/boardStore'
 import { formatCell } from '../store/human'
 import { submitFormValues } from '../store/submit'
+import { AgentButton } from '../uisdk/AgentButton'
+import { AgentCheckbox } from '../uisdk/AgentCheckbox'
+import {
+  DateField,
+  DateTimeField,
+  NumberField,
+  SelectField,
+  TextField,
+  TimeField,
+  type FieldLook,
+} from '../uisdk/fields'
 import { referenceOptions } from './referenceOptions'
 import { useBoardDensity } from './density'
 import {
@@ -31,8 +30,6 @@ import {
   type FormValue,
   type FormValues,
 } from './formValues'
-
-type ISODate = `${number}${number}${number}${number}-${number}${number}-${number}${number}`
 
 const styles = stylex.create({
   form: {
@@ -53,40 +50,14 @@ function textValue(value: FormValue): string {
   return typeof value === 'string' ? value : ''
 }
 
-function numberValue(value: FormValue): number | undefined {
-  return typeof value === 'number' ? value : undefined
-}
-
-function booleanValue(value: FormValue): boolean {
-  return typeof value === 'boolean' ? value : false
-}
-
-function isISODate(value: string): value is ISODate {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
-}
-
-function dateValue(value: FormValue): ISODate | undefined {
-  return typeof value === 'string' && isISODate(value)
-    ? value
-    : undefined
-}
-
 function listValue(value: FormValue): string[] {
   return Array.isArray(value) ? value : []
 }
 
-function localDateTime(value: FormValue): ISODateTimeString | undefined {
-  return typeof value === 'string'
-    ? (toLocalDateTime(value) as ISODateTimeString)
-    : undefined
-}
-
-function timeValue(value: FormValue): ISOTimeString | undefined {
-  return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value)
-    ? (value as ISOTimeString)
-    : undefined
-}
-
+/**
+ * One form control, built from UI SDK parts with the Astryx look. Each one
+ * tells `onChange` who changed it: `agent` for an `act` step, else `human`.
+ */
 function SubmissionField({
   field,
   value,
@@ -97,189 +68,108 @@ function SubmissionField({
 }: {
   field: Field
   value: FormValue
-  onChange: (value: FormValue) => void
+  onChange: (value: FormValue, actor: Actor) => void
   defaultOptionality: 'optional' | 'required'
   widgets: readonly Widget[]
   ownerId: string
 }) {
-  const optionality =
-    defaultOptionality === 'required'
+  const look: FieldLook = {
+    label: field.label,
+    description: field.description,
+    ...(defaultOptionality === 'required'
       ? field.required
         ? {}
-        : { isOptional: true as const }
+        : { isOptional: true }
       : field.required
-        ? { isRequired: true as const }
-        : {}
+        ? { isRequired: true }
+        : {}),
+  }
+  const noChoice = field.required ? [] : [{ value: '', label: 'None' }]
   switch (field.type) {
     case 'text':
     case 'url':
+      return <TextField {...look} name={field.key} value={textValue(value)} onValueChange={onChange} />
+    case 'color':
       return (
-        <TextInput
-          label={field.label}
-          description={field.description}
+        <TextField
+          {...look}
+          description={field.description ?? 'A hex color, such as #1a2b3c.'}
+          placeholder="#1a2b3c"
+          name={field.key}
           value={textValue(value)}
-          onChange={onChange}
-          htmlName={field.key}
-          width="100%"
-          {...optionality}
+          onValueChange={onChange}
         />
       )
     case 'number':
       return (
-        <NumberInput
-          label={field.label}
-          description={field.description}
-          value={numberValue(value)}
-          onChange={(next) => onChange(next ?? undefined)}
-          htmlName={field.key}
-          hasClear
-          width="100%"
-          {...optionality}
+        <NumberField
+          {...look}
+          name={field.key}
+          value={typeof value === 'number' ? value : undefined}
+          onValueChange={onChange}
         />
       )
     case 'date':
+      return <DateField {...look} name={field.key} value={textValue(value) || undefined} onValueChange={onChange} />
+    case 'time':
+      return <TimeField {...look} name={field.key} value={textValue(value) || undefined} onValueChange={onChange} />
+    case 'datetime':
       return (
-        <>
-          <DateInput
-            label={field.label}
-            description={field.description}
-            value={dateValue(value)}
-            onChange={onChange}
-            format="system_date"
-            hasClear
-            width="100%"
-            {...optionality}
-          />
-          <input type="hidden" name={field.key} value={textValue(value)} />
-        </>
-      )
-    case 'select':
-      if (field.required) {
-        return (
-          <Selector
-            label={field.label}
-            description={field.description}
-            options={field.options ?? []}
-            value={textValue(value) || undefined}
-            onChange={onChange}
-            htmlName={field.key}
-            width="100%"
-            {...optionality}
-          />
-        )
-      }
-      return (
-        <Selector
-          label={field.label}
-          description={field.description}
-          options={field.options ?? []}
-          value={textValue(value) || null}
-          onChange={(next: string | null) =>
-            onChange(next ?? undefined)
+        <DateTimeField
+          {...look}
+          value={typeof value === 'string' ? toLocalDateTime(value) : undefined}
+          onValueChange={(next, actor) =>
+            onChange(next ? (withLocalOffset(next) ?? next) : undefined, actor)
           }
-          htmlName={field.key}
-          hasClear
-          width="100%"
-          {...optionality}
         />
       )
     case 'boolean':
       return (
-        <CheckboxInput
+        <AgentCheckbox
           label={field.label}
-          description={field.description}
-          value={booleanValue(value)}
-          onChange={onChange}
-          htmlName={field.key}
-          width="100%"
-          {...optionality}
+          showLabel
+          checked={value === true}
+          onCheckedChange={onChange}
         />
       )
-    case 'time':
+    case 'select':
       return (
-        <TimeInput
-          label={field.label}
-          description={field.description}
-          value={timeValue(value)}
-          onChange={(next) => onChange(next ?? undefined)}
-          hourFormat="24h"
-          hasClear
-          width="100%"
-          {...optionality}
-        />
-      )
-    case 'datetime':
-      return (
-        <DateTimeInput
-          label={field.label}
-          description={field.description}
-          value={localDateTime(value)}
-          onChange={(next) =>
-            onChange(next ? withLocalOffset(next) ?? next : undefined)
-          }
-          hourFormat="24h"
-          hasClear
-          width="100%"
-          {...optionality}
-        />
-      )
-    case 'color':
-      return (
-        <TextInput
-          label={field.label}
-          description={field.description ?? 'A hex color, such as #1a2b3c.'}
-          placeholder="#1a2b3c"
-          value={textValue(value)}
-          onChange={onChange}
-          htmlName={field.key}
-          width="100%"
-          {...optionality}
+        <SelectField
+          {...look}
+          choices={[...noChoice, ...(field.options ?? []).map((option) => ({ value: option, label: option }))]}
+          value={textValue(value) || undefined}
+          onValueChange={onChange}
         />
       )
     case 'multi_select':
       return (
-        <MultiSelector
-          label={field.label}
-          description={field.description}
-          options={field.options ?? []}
+        <SelectField
+          {...look}
+          multiple
+          choices={(field.options ?? []).map((option) => ({ value: option, label: option }))}
           value={listValue(value)}
-          onChange={onChange}
-          triggerDisplay="labels"
-          hasClear
-          width="100%"
-          {...optionality}
+          onValueChange={onChange}
         />
       )
     case 'reference': {
       const options = referenceOptions(field, widgets, ownerId)
       if (field.multiple) {
         return (
-          <MultiSelector
-            label={field.label}
-            description={field.description}
-            options={options}
+          <SelectField
+            {...look}
+            multiple
+            choices={options}
             value={listValue(value)}
-            onChange={onChange}
-            triggerDisplay="labels"
-            hasSearch={options.length > 15}
-            hasClear
-            width="100%"
-            {...optionality}
+            onValueChange={onChange}
           />
         )
       }
       return (
-        <Selector
-          label={field.label}
-          description={field.description}
-          options={options}
-          value={textValue(value) || null}
-          onChange={(next: string | null) => onChange(next ?? undefined)}
-          htmlName={field.key}
-          hasSearch={options.length > 15}
-          hasClear
-          width="100%"
-          {...optionality}
+        <SelectField
+          {...look}
+          choices={[...noChoice, ...options]}
+          value={textValue(value) || undefined}
+          onValueChange={onChange}
         />
       )
     }
@@ -301,6 +191,13 @@ export function FormWidgetView({
   const [values, setValues] = useState<FormValues>(() =>
     initialValues(fields),
   )
+  // The agent can fill fields and press submit in one act call, before React
+  // renders again, so the submit reads the newest values from here.
+  const valuesRef = useRef(values)
+  const updateValues = (next: FormValues) => {
+    valuesRef.current = next
+    setValues(next)
+  }
   const [error, setError] = useState<string>()
   const showToast = useToast()
 
@@ -310,7 +207,7 @@ export function FormWidgetView({
         isCompact
         headingLevel={3}
         title="No columns yet"
-        description="Ask the agent to call bind_data and define this form's fields."
+        description="Ask the agent to add the fields this form should ask for."
       />
     )
   }
@@ -325,18 +222,19 @@ export function FormWidgetView({
           .reverse()
       : []
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const submit = (actor: Actor) => {
     const result = submitFormValues(
       widget.id,
-      collectFormSubmission(fields, values, event.currentTarget),
+      collectFormSubmission(fields, valuesRef.current, null),
+      actor,
     )
     if (!result.ok) {
       setError(result.message)
+      if (actor === 'agent') throw new Error(result.message)
       return
     }
     setError(undefined)
-    setValues(initialValues(fields))
+    updateValues(initialValues(fields))
     showToast({
       type: 'info',
       body: (
@@ -357,7 +255,8 @@ export function FormWidgetView({
       )}
       <form
         noValidate
-        onSubmit={submit}
+        // The submit button saves; Enter in a field presses it.
+        onSubmit={(event) => event.preventDefault()}
         {...stylex.props(styles.form)}
       >
         <FormLayout
@@ -373,10 +272,7 @@ export function FormWidgetView({
               widgets={widgets}
               ownerId={widget.id}
               onChange={(value) =>
-                setValues((current) => ({
-                  ...current,
-                  [field.key]: value,
-                }))
+                updateValues({ ...valuesRef.current, [field.key]: value })
               }
             />
           ))}
@@ -388,11 +284,15 @@ export function FormWidgetView({
               description={error}
             />
           )}
-          <Button
+          <AgentButton
             label={widget.config.submitLabel}
             type="submit"
             variant="primary"
             width="100%"
+            onPress={(actor, event) => {
+              event.preventDefault()
+              submit(actor)
+            }}
           />
         </FormLayout>
       </form>

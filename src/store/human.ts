@@ -203,6 +203,14 @@ export function humanDeleteWidget(widgetId: string): void {
 }
 
 export function humanAddBlankRow(widgetId: string): { ok: true; rowId: string } | { ok: false; message: string } {
+  return addBlankRowAs('human', widgetId)
+}
+
+/** Add one empty row for whichever actor made the change (see `addRowAs`). */
+export function addBlankRowAs(
+  actor: Actor,
+  widgetId: string,
+): { ok: true; rowId: string } | { ok: false; message: string } {
   const widget = widgetById(widgetId)
   if (!widget || widget.type === 'note' || !widget.dataset) {
     return { ok: false, message: 'This widget has no dataset.' }
@@ -217,9 +225,10 @@ export function humanAddBlankRow(widgetId: string): { ok: true; rowId: string } 
   const timestamp = now()
   mutate(
     {
-      actor: 'human',
+      actor,
       action: 'add_rows',
       summary: `Added a row to “${widget.title}”`,
+      viaAct: actor === 'agent',
     },
     (draft) => {
       const target = draft.widgets.find((candidate) => candidate.id === widgetId)
@@ -228,15 +237,28 @@ export function humanAddBlankRow(widgetId: string): { ok: true; rowId: string } 
         _id: rowId,
         _createdAt: timestamp,
         _updatedAt: timestamp,
-        _createdBy: 'human',
+        _createdBy: actor,
       })
-      stamp(target, 'human', timestamp)
+      stamp(target, actor, timestamp)
     },
   )
   return { ok: true, rowId }
 }
 
 export function humanAddRow(
+  widgetId: string,
+  values: Record<string, unknown>,
+  summary?: string,
+): { ok: true; rowId: string } | { ok: false; message: string } {
+  return addRowAs('human', widgetId, values, summary)
+}
+
+/**
+ * Add one row for whichever actor made the change. Actor `agent` comes only
+ * from a UI SDK control during an `act` step, so the change joins the act group.
+ */
+export function addRowAs(
+  actor: Actor,
   widgetId: string,
   values: Record<string, unknown>,
   summary?: string,
@@ -263,9 +285,10 @@ export function humanAddRow(
   const timestamp = now()
   mutate(
     {
-      actor: 'human',
+      actor,
       action: 'add_rows',
       summary: summary ?? `Added a row to “${widget.title}”`,
+      viaAct: actor === 'agent',
     },
     (draft) => {
       const target = draft.widgets.find((candidate) => candidate.id === widgetId)
@@ -274,10 +297,10 @@ export function humanAddRow(
         _id: rowId,
         _createdAt: timestamp,
         _updatedAt: timestamp,
-        _createdBy: 'human',
+        _createdBy: actor,
         ...parsed.values,
       })
-      stamp(target, 'human', timestamp)
+      stamp(target, actor, timestamp)
     },
   )
   return { ok: true, rowId }
@@ -339,7 +362,103 @@ export function updateCellAs(
   return { ok: true }
 }
 
+export type CellChange = { rowId: string; field: Field; value: unknown }
+
+/**
+ * Edit several cells as one change, such as a pasted block. Every value is
+ * checked first; one bad value changes nothing.
+ */
+export function updateCellsAs(
+  actor: Actor,
+  widgetId: string,
+  changes: CellChange[],
+  summary: string,
+): { ok: true } | { ok: false; message: string } {
+  const widget = widgetById(widgetId)
+  if (!widget || widget.type === 'note' || !widget.dataset) {
+    return { ok: false, message: 'This widget has no dataset.' }
+  }
+  const context = referenceContext(useBoardStore.getState().document.widgets, widgetId)
+  const checked: Array<{ rowId: string; key: string; value: unknown }> = []
+  for (const change of changes) {
+    const result = validateValue(change.field, change.value, context)
+    if (!result.ok) {
+      return { ok: false, message: `${change.field.label}: ${result.message}` }
+    }
+    checked.push({ rowId: change.rowId, key: change.field.key, value: result.value })
+  }
+  if (checked.length === 0) return { ok: true }
+  const timestamp = now()
+  mutate(
+    { actor, action: 'update_rows', summary, viaAct: actor === 'agent' },
+    (draft) => {
+      const target = draft.widgets.find((candidate) => candidate.id === widgetId)
+      if (!target || target.type === 'note' || !target.dataset) return
+      for (const change of checked) {
+        const row = target.dataset.rows.find((candidate) => candidate._id === change.rowId)
+        if (!row) continue
+        if (change.value === undefined) delete row[change.key]
+        else row[change.key] = change.value
+        row._updatedAt = timestamp
+      }
+      stamp(target, actor, timestamp)
+    },
+  )
+  return { ok: true }
+}
+
+/** Replace a note's markdown for whichever actor made the change. */
+export function updateNoteAs(
+  actor: Actor,
+  widgetId: string,
+  markdown: string,
+): { ok: true } | { ok: false; message: string } {
+  const widget = widgetById(widgetId)
+  if (!widget || widget.type !== 'note') {
+    return { ok: false, message: 'This note is no longer on the board.' }
+  }
+  if (markdown.length > LIMITS.noteMarkdown) {
+    return {
+      ok: false,
+      message: `Keep the note to ${LIMITS.noteMarkdown} characters.`,
+    }
+  }
+  if (markdown === (widget.config.markdown ?? '')) return { ok: true }
+  const timestamp = now()
+  mutate(
+    {
+      actor,
+      action: 'update_widget',
+      summary: `Edited note “${widget.title}”`,
+      viaAct: actor === 'agent',
+    },
+    (draft) => {
+      const target = draft.widgets.find((candidate) => candidate.id === widgetId)
+      if (!target || target.type !== 'note') return
+      target.config = {
+        markdown,
+        variant: target.config.variant ?? 'plain',
+      }
+      stamp(target, actor, timestamp)
+    },
+  )
+  return { ok: true }
+}
+
 export function humanMoveKanbanCard(
+  widgetId: string,
+  rowId: string,
+  groupField: Field,
+  column: string,
+  index: number,
+  summary: string,
+): { ok: true; changed: boolean } | { ok: false; message: string } {
+  return moveKanbanCardAs('human', widgetId, rowId, groupField, column, index, summary)
+}
+
+/** Move a card for whichever actor made the change (see `addRowAs`). */
+export function moveKanbanCardAs(
+  actor: Actor,
   widgetId: string,
   rowId: string,
   groupField: Field,
@@ -367,9 +486,10 @@ export function humanMoveKanbanCard(
   const timestamp = now()
   mutate(
     {
-      actor: 'human',
+      actor,
       action: 'update_rows',
       summary,
+      viaAct: actor === 'agent',
     },
     (draft) => {
       const target = draft.widgets.find((candidate) => candidate.id === widgetId)
@@ -385,7 +505,7 @@ export function humanMoveKanbanCard(
       const moved = next.find((candidate) => candidate._id === rowId)
       if (moved) moved._updatedAt = timestamp
       target.dataset.rows = next
-      stamp(target, 'human', timestamp)
+      stamp(target, actor, timestamp)
     },
   )
   return { ok: true, changed: true }

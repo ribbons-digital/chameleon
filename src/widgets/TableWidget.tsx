@@ -1,209 +1,94 @@
-import { Button } from '@astryxdesign/core/Button'
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import {
-  DateTimeInput,
-  type ISODateTimeString,
-} from '@astryxdesign/core/DateTimeInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
-import { IconButton } from '@astryxdesign/core/IconButton'
-import { MultiSelector } from '@astryxdesign/core/MultiSelector'
-import { Selector } from '@astryxdesign/core/Selector'
-import { Table, proportional, useTableRowIndex } from '@astryxdesign/core/Table'
+import { FieldStatus } from '@astryxdesign/core/Field'
+import { CheckboxIndicator } from '@astryxdesign/core/Indicator'
 import { Text } from '@astryxdesign/core/Text'
-import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
-import type { TableColumn } from '@astryxdesign/core/Table'
-import { useState } from 'react'
-import { toLocalDateTime, withLocalOffset } from '../model/fields'
 import { LIMITS } from '../model/limits'
-import type { Field, Row, TableWidget, Widget } from '../model/types'
+import { rowLabel } from '../model/references'
+import type { Actor, Field, Row, TableWidget, Widget } from '../model/types'
 import { useBoardStore } from '../store/boardStore'
-import {
-  formatCell,
-  humanAddBlankRow,
-  humanDeleteRow,
-  humanUpdateCell,
-} from '../store/human'
+import { addBlankRowAs, formatCell, humanDeleteRow, updateCellsAs } from '../store/human'
+import { AgentButton, AgentIconButton } from '../uisdk/AgentButton'
+import { DataGrid, type GridEdit } from '../uisdk/DataGrid'
+import { SelectField } from '../uisdk/fields'
+import { inputBoxLook } from '../uisdk/inputBox'
+import { onSaveFrom } from '../uisdk/save'
 import { useBoardDensity } from './density'
 import { referenceOptions } from './referenceOptions'
 import { widgetStyles } from './styles'
+import { cellKind, cellText, cellValueFromText } from './tableCells'
 
 type TableRow = Row & Record<string, unknown>
 
-function CellEditor({
-  widgetId,
-  row,
+/** The summary for the log: one cell by name, or how many cells changed. */
+function editSummary(
+  edit: GridEdit,
+  fields: Field[],
+  rows: TableRow[],
+  title: string,
+): string {
+  if (edit.changes.length === 1) {
+    const change = edit.changes[0]
+    const field = fields.find((candidate) => candidate.key === change.col)
+    const row = rows.find((candidate) => candidate._id === change.row)
+    const name = row ? rowLabel(fields, row) : 'a row'
+    return `Set ${field?.label ?? change.col} for “${name}” in ${title}`
+  }
+  const rowCount = new Set(edit.changes.map((change) => change.row)).size
+  return `Pasted ${edit.changes.length} cells into ${rowCount} ${rowCount === 1 ? 'row' : 'rows'} of ${title}`
+}
+
+/** A choice cell's open list: one choice, several, or a linked row. */
+function CellPicker({
   field,
+  text,
   widgets,
+  widgetId,
+  label,
+  choose,
+  done,
 }: {
-  widgetId: string
-  row: TableRow
   field: Field
+  text: string
   widgets: readonly Widget[]
+  widgetId: string
+  label: string
+  choose: (text: string) => void
+  done: () => void
 }) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [error, setError] = useState<string>()
-  const current = row[field.key]
-
-  if (field.type === 'boolean') {
-    return (
-      <CheckboxInput
-        label={field.label}
-        isLabelHidden
-        value={Boolean(current)}
-        onChange={(isChecked) => {
-          humanUpdateCell(widgetId, row._id, field, isChecked)
-        }}
-      />
-    )
+  const choices =
+    field.type === 'reference'
+      ? referenceOptions(field, widgets, widgetId).map((option) => ({
+          value: option.label,
+          label: option.label,
+        }))
+      : (field.options ?? []).map((option) => ({ value: option, label: option }))
+  const many = field.type === 'multi_select' || (field.type === 'reference' && field.multiple)
+  const closed = (open: boolean) => {
+    if (!open) done()
   }
-
-  const display = formatCell(field, row, { widgets, ownerId: widgetId })
-
-  if (!editing) {
-    return (
-      <Button
-        label={display || 'Edit'}
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          setDraft(display)
-          setError(undefined)
-          setEditing(true)
-        }}
-      />
-    )
-  }
-
-  const close = () => {
-    setEditing(false)
-    setError(undefined)
-  }
-
-  const commit = (value: unknown) => {
-    const result = humanUpdateCell(widgetId, row._id, field, value)
-    if (!result.ok) {
-      setError(result.message)
-      return
-    }
-    close()
-  }
-
-  const status = error ? { type: 'error' as const, message: error } : undefined
-
-  if (field.type === 'multi_select' || (field.type === 'reference' && field.multiple)) {
-    return (
-      <MultiSelector
-        label={field.label}
-        isLabelHidden
-        size="sm"
-        width="100%"
-        options={
-          field.type === 'reference'
-            ? referenceOptions(field, widgets, widgetId)
-            : (field.options ?? []).map((option) => ({ value: option, label: option }))
-        }
-        value={Array.isArray(current) ? current.map(String) : []}
-        triggerDisplay="labels"
-        isDefaultOpen
-        status={status}
-        onChange={(next) => {
-          const result = humanUpdateCell(widgetId, row._id, field, next)
-          setError(result.ok ? undefined : result.message)
-        }}
-      />
-    )
-  }
-
-  if (field.type === 'reference') {
-    return (
-      <Selector
-        label={field.label}
-        isLabelHidden
-        size="sm"
-        width="100%"
-        options={referenceOptions(field, widgets, widgetId)}
-        value={typeof current === 'string' ? current : null}
-        hasClear
-        status={status}
-        onChange={(next: string | null) => commit(next ?? undefined)}
-      />
-    )
-  }
-
-  if (field.type === 'datetime') {
-    return (
-      <DateTimeInput
-        label={field.label}
-        isLabelHidden
-        size="sm"
-        width="100%"
-        hourFormat="24h"
-        value={
-          typeof current === 'string'
-            ? (toLocalDateTime(current) as ISODateTimeString)
-            : undefined
-        }
-        hasClear
-        status={status}
-        onChange={(next) =>
-          commit(next ? withLocalOffset(next) ?? next : undefined)
-        }
-      />
-    )
-  }
-
-  if (field.type === 'select') {
-    const selected = typeof current === 'string' && current !== '' ? current : undefined
-    const shared = {
-      label: field.label,
-      isLabelHidden: true,
-      size: 'sm',
-      width: '100%',
-      options: field.options ?? [],
-      status: error ? { type: 'error' as const, message: error } : undefined,
-    } as const
-    if (field.required) {
-      return (
-        <Selector
-          {...shared}
-          value={selected}
-          onChange={(next: string) => commit(next)}
-        />
-      )
-    }
-    return (
-      <Selector
-        {...shared}
-        value={selected ?? null}
-        hasClear
-        onChange={(next: string | null) => commit(next ?? undefined)}
-      />
-    )
-  }
-
-  return (
-    <TextInput
-      label={field.label}
+  return many ? (
+    <SelectField
+      label={label}
       isLabelHidden
       size="sm"
-      value={draft}
-      hasAutoFocus
-      width="100%"
-      status={error ? { type: 'error', message: error } : undefined}
-      onChange={(value) => {
-        setDraft(value)
-        setError(undefined)
-      }}
-      onEnter={() => commit(draft === '' ? undefined : draft)}
-      onBlur={() => {
-        if (draft === display) close()
-        else commit(draft === '' ? undefined : draft)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') close()
-      }}
+      multiple
+      isDefaultOpen
+      choices={choices}
+      value={text === '' ? [] : text.split(',').map((part) => part.trim())}
+      onValueChange={(next) => choose(next.join(', '))}
+      onOpenChange={closed}
+    />
+  ) : (
+    <SelectField
+      label={label}
+      isLabelHidden
+      size="sm"
+      isDefaultOpen
+      choices={field.required ? choices : [{ value: '', label: 'None' }, ...choices]}
+      value={text || undefined}
+      onValueChange={(next) => choose(next ?? '')}
+      onOpenChange={closed}
     />
   )
 }
@@ -215,39 +100,10 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
   const fields = widget.dataset.fields
   const rows = widget.dataset.rows as TableRow[]
   const full = rows.length >= LIMITS.rowsPerWidget
+  const fullMessage = `This table already has ${LIMITS.rowsPerWidget} rows.`
   const orderedFields = orderFields(fields, config.columnOrder)
   const sortedRows = sortRows(rows, orderedFields, config.sort)
-
-  const columns: TableColumn<TableRow>[] = [
-    ...orderedFields.map((field) => ({
-      key: field.key,
-      header: field.label,
-      width: proportional(1),
-      renderCell: (item: TableRow) => (
-        <CellEditor widgetId={widget.id} row={item} field={field} widgets={widgets} />
-      ),
-    })),
-    {
-      key: '_actions',
-      header: '',
-      width: proportional(0.4),
-      renderCell: (item: TableRow) => (
-        <IconButton
-          label={`Delete row in ${widget.title}`}
-          tooltip="Delete row"
-          size="sm"
-          variant="ghost"
-          icon={<Text>×</Text>}
-          onClick={() => humanDeleteRow(widget.id, item._id)}
-        />
-      ),
-    },
-  ]
-
-  const rowIndex = useTableRowIndex({
-    data: sortedRows,
-    getRowKey: (item) => String(item._id),
-  })
+  const board = { widgets, ownerId: widget.id }
 
   if (fields.length === 0) {
     return (
@@ -255,9 +111,32 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
         isCompact
         headingLevel={3}
         title="No columns yet"
-        description="Ask the agent to bind fields, or pass fields when adding this table."
+        description="Ask the agent to add columns to this table."
       />
     )
+  }
+
+  const gridRows = sortedRows.map((row) => ({ key: row._id, label: rowLabel(fields, row) }))
+  const columns = orderedFields.map((field) => ({
+    key: field.key,
+    label: field.label,
+    kind: cellKind(field),
+  }))
+  const cells = sortedRows.map((row) =>
+    orderedFields.map((field) => cellText(field, row[field.key], board)),
+  )
+
+  const saveEdit = (edit: GridEdit, actor: Actor) => {
+    const changes = edit.changes.map((change) => {
+      const field = fields.find((candidate) => candidate.key === change.col)!
+      return { rowId: change.row, field, value: cellValueFromText(field, change.text, board) }
+    })
+    return updateCellsAs(actor, widget.id, changes, editSummary(edit, fields, rows, widget.title))
+  }
+
+  const addRow = (actor: Actor) => {
+    const result = addBlankRowAs(actor, widget.id)
+    if (!result.ok && actor === 'agent') throw new Error(result.message)
   }
 
   return (
@@ -270,27 +149,59 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
           description="Add a row, or ask the agent to fill this table."
         />
       ) : (
-        <Table
-          data={sortedRows}
+        <DataGrid
+          rows={gridRows}
           columns={columns}
-          idKey="_id"
-          density={density.rows}
-          dividers="grid"
-          hasHover
-          textOverflow="truncate"
-          plugins={config.rowNumbers ? { rowIndex } : undefined}
-          xstyle={widgetStyles.tableHost}
+          cells={cells}
+          compact={density.rows === 'compact'}
+          onSave={onSaveFrom(saveEdit)}
+          inputLook={inputBoxLook('sm')}
+          error={(message) => <FieldStatus type="error" message={message} variant="detached" />}
+          rowStart={config.rowNumbers ? (r) => <Text color="secondary">{r + 1}</Text> : undefined}
+          display={(r, c) => {
+            const field = orderedFields[c]
+            const row = sortedRows[r]
+            if (field.type === 'boolean') {
+              return (
+                <CheckboxIndicator
+                  state={row[field.key] === true ? 'checked' : 'unchecked'}
+                  size="md"
+                />
+              )
+            }
+            return formatCell(field, row, board)
+          }}
+          picker={(r, c, choose, done) => (
+            <CellPicker
+              field={orderedFields[c]}
+              text={cells[r][c]}
+              widgets={widgets}
+              widgetId={widget.id}
+              label={`${orderedFields[c].label} for ${gridRows[r].label}`}
+              choose={choose}
+              done={done}
+            />
+          )}
+          rowEnd={(r) => (
+            <AgentIconButton
+              label={`Delete ${gridRows[r].label}`}
+              tooltip="Delete row"
+              size="sm"
+              variant="ghost"
+              icon={<Text>×</Text>}
+              confirm={`Deletes the row “${gridRows[r].label}” from ${widget.title}`}
+              onPress={() => humanDeleteRow(widget.id, sortedRows[r]._id)}
+            />
+          )}
         />
       )}
-      <Button
+      <AgentButton
         label="Add row"
         variant="secondary"
         size="sm"
         isDisabled={full}
-        tooltip={
-          full ? `This table already has ${LIMITS.rowsPerWidget} rows.` : undefined
-        }
-        onClick={() => humanAddBlankRow(widget.id)}
+        tooltip={full ? fullMessage : undefined}
+        onPress={(actor) => addRow(actor)}
       />
     </VStack>
   )

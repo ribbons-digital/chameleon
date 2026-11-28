@@ -1,115 +1,82 @@
 import { Banner } from '@astryxdesign/core/Banner'
-import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { FieldStatus } from '@astryxdesign/core/Field'
 import { Markdown } from '@astryxdesign/core/Markdown'
-import { TextArea } from '@astryxdesign/core/TextArea'
+import { Text } from '@astryxdesign/core/Text'
 import { VStack } from '@astryxdesign/core/VStack'
-import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { LIMITS } from '../model/limits'
-import type { NoteConfig, NoteWidget as NoteWidgetModel } from '../model/types'
-import { mutate } from '../store/mutate'
+import type { NoteWidget as NoteWidgetModel } from '../model/types'
+import { updateNoteAs } from '../store/human'
+import { AgentButton } from '../uisdk/AgentButton'
+import { inputBoxLook } from '../uisdk/inputBox'
+import { InlineText } from '../uisdk/InlineText'
+import { onSaveFrom } from '../uisdk/save'
 import { useBoardDensity } from './density'
-import { widgetStyles } from './styles'
 
-function noteConfig(widget: NoteWidgetModel): NoteConfig {
-  return {
-    markdown: widget.config.markdown ?? '',
-    variant: widget.config.variant ?? 'plain',
-  }
-}
+/** The note's text; the agent replaces it with `setValue`. */
+const NOTE_TEXT_LABEL = 'Note text'
 
 export function NoteWidget({ widget }: { widget: NoteWidgetModel }) {
-  const config = noteConfig(widget)
+  const markdown = widget.config.markdown ?? ''
+  const variant = widget.config.variant ?? 'plain'
   const density = useBoardDensity()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(config.markdown)
+  const empty = !markdown.trim()
 
-  const startEditing = () => {
-    setDraft(config.markdown)
-    setEditing(true)
-  }
-
-  const commit = (value: string) => {
-    setEditing(false)
-    if (value === config.markdown) return
-    mutate(
-      {
-        actor: 'human',
-        action: 'update_widget',
-        summary: `Edited note “${widget.title}”`,
-      },
-      (board) => {
-        const target = board.widgets.find(
-          (candidate) => candidate.id === widget.id,
-        )
-        if (!target || target.type !== 'note') return
-        target.config = { ...noteConfig(target), markdown: value }
-        target.updatedAt = new Date().toISOString()
-        target.lastModifiedBy = 'human'
-      },
-    )
-  }
-
-  if (editing) {
-    return (
-      <TextArea
-        label="Note markdown"
-        isLabelHidden
-        value={draft}
-        rows={8}
-        maxLength={LIMITS.noteMarkdown}
-        placeholder="Write markdown…"
-        hasAutoFocus
-        width="100%"
-        xstyle={widgetStyles.noteEditor}
-        onChange={setDraft}
-        onBlur={() => commit(draft)}
-      />
-    )
-  }
-
-  if (!config.markdown.trim()) {
-    return (
-      <EmptyState
-        isCompact
-        headingLevel={3}
-        title="Empty note"
-        description="Click to write markdown the agent and the human can both edit."
-        actions={
-          <Button
-            label="Write note"
-            variant="secondary"
-            size="sm"
-            onClick={startEditing}
-          />
-        }
-      />
-    )
-  }
-
-  const markdown = (
-    <VStack gap={2}>
-      <VStack gap={2} onClick={startEditing}>
-        <Markdown headingLevelStart={3} density={density.prose} contentWidth="100%">
-          {config.markdown}
-        </Markdown>
-      </VStack>
-      <Button
-        label="Edit note"
-        variant="ghost"
-        size="sm"
-        onClick={startEditing}
-      />
-    </VStack>
+  const display: ReactNode = empty ? (
+    <EmptyState
+      isCompact
+      headingLevel={3}
+      title="Empty note"
+      description="Click to write markdown the agent and the human can both edit."
+    />
+  ) : (
+    <Markdown headingLevelStart={3} density={density.prose} contentWidth="100%">
+      {markdown}
+    </Markdown>
   )
 
-  if (config.variant === 'callout') {
+  const note = (
+    <InlineText
+      label={NOTE_TEXT_LABEL}
+      inputLabel="Note markdown"
+      value={markdown}
+      multiline
+      rows={8}
+      maxLength={LIMITS.noteMarkdown}
+      placeholder="Write markdown…"
+      display={display}
+      inputLook={inputBoxLook('md', { height: 'auto', alignItems: 'stretch', resize: 'vertical' })}
+      error={(message) => (
+        <FieldStatus type="error" message={message} variant="detached" />
+      )}
+      onSave={onSaveFrom((text, actor) => updateNoteAs(actor, widget.id, text))}
+      after={(start, editing) =>
+        editing ? (
+          <Text type="supporting" color="secondary">
+            Ctrl+Enter or Cmd+Enter saves. Escape cancels.
+          </Text>
+        ) : (
+          <VStack gap={2}>
+            <AgentButton
+              label={empty ? 'Write note' : 'Edit note'}
+              variant={empty ? 'secondary' : 'ghost'}
+              size="sm"
+              onPress={() => start()}
+            />
+          </VStack>
+        )
+      }
+    />
+  )
+
+  if (variant === 'callout') {
     return (
       <Banner status="info" title="Note" collapsible={false}>
-        {markdown}
+        {note}
       </Banner>
     )
   }
 
-  return markdown
+  return note
 }

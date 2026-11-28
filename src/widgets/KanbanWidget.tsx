@@ -1,24 +1,20 @@
-import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
+import { FieldStatus } from '@astryxdesign/core/Field'
 import { Heading } from '@astryxdesign/core/Heading'
-import { HStack } from '@astryxdesign/core/HStack'
 import { Text } from '@astryxdesign/core/Text'
-import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
-import { useState } from 'react'
-import {
-  columnValueOf,
-  dropInsertIndex,
-  KANBAN_UNGROUPED,
-} from '../model/kanbanOrder'
+import { useRef, useState } from 'react'
+import { columnValueOf, KANBAN_UNGROUPED } from '../model/kanbanOrder'
 import { LIMITS } from '../model/limits'
-import type { Field, KanbanWidget as KanbanWidgetModel, Row, Widget } from '../model/types'
+import type { Actor, Field, KanbanWidget as KanbanWidgetModel, Row, Widget } from '../model/types'
 import { useBoardStore } from '../store/boardStore'
-import { formatValue, humanAddRow, humanMoveKanbanCard } from '../store/human'
+import { addRowAs, formatValue, moveKanbanCardAs } from '../store/human'
+import { AgentButton } from '../uisdk/AgentButton'
+import { TextField } from '../uisdk/fields'
+import { KanbanBoard, type BoardColumn, type CardMove } from '../uisdk/KanbanBoard'
+import { onSaveFrom } from '../uisdk/save'
 import { widgetStyles } from './styles'
-
-const CARD_MIME = 'application/x-chameleon-row'
 
 function columnsFor(widget: KanbanWidgetModel): string[] {
   const group = widget.dataset.fields.find(
@@ -56,33 +52,13 @@ function cardDetails(
   return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
-function dropIndexFromPoint(
-  columnEl: HTMLElement,
-  draggingId: string | null,
-  clientY: number,
-  currentIndex: number,
-): number {
-  const others = [...columnEl.querySelectorAll<HTMLElement>('.kanban-card')]
-    .filter((element) => element.dataset.rowId !== draggingId)
-    .map((element) => {
-      const rect = element.getBoundingClientRect()
-      return {
-        id: element.dataset.rowId ?? '',
-        top: rect.top,
-        height: rect.height,
-      }
-    })
-  return dropInsertIndex({ others, clientY, currentIndex })
-}
-
 export function KanbanWidgetView({ widget }: { widget: KanbanWidgetModel }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // The agent can fill a field and press Add card in one act call, before
+  // React renders again, so the press reads the newest text from here.
+  const draftsRef = useRef<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [draggingId, setDraggingId] = useState<string | null>(null)
   const widgets = useBoardStore((state) => state.document.widgets)
-  const [dropHint, setDropHint] = useState<{ column: string; index: number } | null>(
-    null,
-  )
   const groupField = widget.dataset.fields.find(
     (field) => field.key === widget.config.groupByField,
   )
@@ -93,201 +69,148 @@ export function KanbanWidgetView({ widget }: { widget: KanbanWidgetModel }) {
     .map((key) => widget.dataset.fields.find((field) => field.key === key))
     .filter((field): field is Field => Boolean(field))
   const full = widget.dataset.rows.length >= LIMITS.rowsPerWidget
+  const fullMessage = `This board already has ${LIMITS.rowsPerWidget} cards.`
 
   if (widget.dataset.fields.length === 0 || !groupField || groupField.type !== 'select') {
     return (
       <EmptyState
         isCompact
         headingLevel={3}
-        title="Kanban needs a select field"
-        description="Call bind_data with a select field, then set config.groupByField to that key."
+        title="This board needs a status field"
+        description="Ask the agent to add a status field with a few choices, such as To do, Doing, and Done. Each choice becomes a column."
       />
     )
   }
 
-  const columns = columnsFor(widget)
+  const columns: BoardColumn[] = columnsFor(widget).map((key) => ({
+    key,
+    label: columnLabel(key),
+  }))
+  const lists: Record<string, string[]> = Object.fromEntries(
+    columns.map((column) => [
+      column.key,
+      widget.dataset.rows
+        .filter((row) => columnValueOf(row, groupField.key) === column.key)
+        .map((row) => row._id),
+    ]),
+  )
+  const rowById = new Map(widget.dataset.rows.map((row) => [row._id, row]))
+  const cards = widget.dataset.rows.map((row) => ({
+    key: row._id,
+    title: cardTitle(row, titleField),
+  }))
 
-  const moveCard = (row: Row, column: string, index: number) => {
-    const current = columnValueOf(row, groupField.key)
+  const saveMove = (move: CardMove, actor: Actor) => {
+    const row = rowById.get(move.key)
+    if (!row) return { ok: false as const, message: 'That card is gone.' }
     const title = cardTitle(row, titleField)
     const summary =
-      current === column
-        ? `Reordered “${title}” in ${columnLabel(column)}`
-        : `Moved “${title}” to ${columnLabel(column)}`
-    humanMoveKanbanCard(widget.id, row._id, groupField, column, index, summary)
+      move.from === move.to
+        ? `Reordered “${title}” in ${columnLabel(move.to)}`
+        : `Moved “${title}” to ${columnLabel(move.to)}`
+    const result = moveKanbanCardAs(
+      actor,
+      widget.id,
+      row._id,
+      groupField,
+      move.to,
+      move.index,
+      summary,
+    )
+    return result.ok ? { ok: true as const } : result
   }
 
-  const addCard = (column: string) => {
-    const title = (drafts[column] ?? '').trim()
-    if (!title || !titleField) return
-    const values: Record<string, unknown> = { [titleField.key]: title }
-    if (column !== KANBAN_UNGROUPED) values[groupField.key] = column
-    const result = humanAddRow(widget.id, values, `Added “${title}”`)
-    if (result.ok) {
-      setDrafts((current) => ({ ...current, [column]: '' }))
-      setErrors((current) => ({ ...current, [column]: '' }))
+  const setDraft = (column: string, value: string) => {
+    draftsRef.current = { ...draftsRef.current, [column]: value }
+    setDrafts(draftsRef.current)
+    setErrors((current) => ({ ...current, [column]: '' }))
+  }
+
+  const addCard = (column: string, actor: Actor) => {
+    const title = (draftsRef.current[column] ?? '').trim()
+    if (!title || !titleField) {
+      if (actor === 'agent') {
+        throw new Error(`Fill "New card in ${columnLabel(column)}" before you press Add card.`)
+      }
       return
     }
+    const values: Record<string, unknown> = { [titleField.key]: title }
+    if (column !== KANBAN_UNGROUPED) values[groupField.key] = column
+    const result = addRowAs(actor, widget.id, values, `Added “${title}”`)
+    if (result.ok) {
+      setDraft(column, '')
+      return
+    }
+    if (actor === 'agent') throw new Error(result.message)
     setErrors((current) => ({ ...current, [column]: result.message }))
   }
 
-  const readRowId = (transfer: DataTransfer) =>
-    transfer.getData(CARD_MIME) || transfer.getData('text/plain')
-
   return (
-    <HStack gap={3} xstyle={widgetStyles.kanbanBoard} vAlign="start">
-      {columns.map((column) => {
-        const cards = widget.dataset.rows.filter(
-          (row) => columnValueOf(row, groupField.key) === column,
-        )
-        const others = cards.filter((candidate) => candidate._id !== draggingId)
+    <KanbanBoard
+      lists={lists}
+      columns={columns}
+      cards={cards}
+      onSave={onSaveFrom(saveMove)}
+      error={(message) => (
+        <FieldStatus type="error" message={message} variant="detached" />
+      )}
+      cardElement={
+        <Card padding={3} elevation="med" width="100%" xstyle={widgetStyles.kanbanCard} />
+      }
+      cardContent={(key) => {
+        const row = rowById.get(key)
+        if (!row) return null
+        const details = cardDetails(row, detailFields, { widgets, ownerId: widget.id })
         return (
-          <VStack
-            key={column || 'ungrouped'}
-            gap={2}
-            xstyle={widgetStyles.kanbanColumn}
-            onDragOver={(event) => {
-              event.preventDefault()
-              event.dataTransfer.dropEffect = 'move'
-              const currentIndex = draggingId
-                ? cards.findIndex((candidate) => candidate._id === draggingId)
-                : -1
-              const index = dropIndexFromPoint(
-                event.currentTarget,
-                draggingId,
-                event.clientY,
-                currentIndex,
-              )
-              setDropHint({ column, index })
-            }}
-            onDragLeave={(event) => {
-              const next = event.relatedTarget
-              if (next instanceof Node && event.currentTarget.contains(next)) return
-              setDropHint((current) =>
-                current?.column === column ? null : current,
-              )
-            }}
-            onDrop={(event) => {
-              event.preventDefault()
-              const rowId = readRowId(event.dataTransfer)
-              const row = widget.dataset.rows.find((candidate) => candidate._id === rowId)
-              const currentIndex = cards.findIndex((candidate) => candidate._id === rowId)
-              const index = dropIndexFromPoint(
-                event.currentTarget,
-                rowId,
-                event.clientY,
-                currentIndex,
-              )
-              setDraggingId(null)
-              setDropHint(null)
-              if (row) moveCard(row, column, index)
-            }}
-          >
-            <Heading level={3}>{columnLabel(column)}</Heading>
-            <Text type="supporting" color="secondary">
-              {cards.length} {cards.length === 1 ? 'card' : 'cards'}
-            </Text>
-            {cards.length === 0 ? (
+          <VStack gap={1}>
+            <Heading level={4}>{cardTitle(row, titleField)}</Heading>
+            {details && (
               <Text type="supporting" color="secondary">
-                Drop a card here, or add one below.
+                {details}
               </Text>
-            ) : (
-              <VStack gap={2}>
-                {cards.map((row, index) => {
-                  const title = cardTitle(row, titleField)
-                  const details = cardDetails(row, detailFields, {
-                    widgets,
-                    ownerId: widget.id,
-                  })
-                  const dragging = draggingId === row._id
-                  const othersIndex = others.findIndex((candidate) => candidate._id === row._id)
-                  const hintHere =
-                    dropHint?.column === column &&
-                    othersIndex >= 0 &&
-                    dropHint.index === othersIndex
-                  const hintAfter =
-                    dropHint?.column === column &&
-                    index === cards.length - 1 &&
-                    dropHint.index === others.length
-                  const dropClass = hintHere
-                    ? ' drop-before'
-                    : hintAfter
-                      ? ' drop-after'
-                      : ''
-                  return (
-                    <Card
-                      key={row._id}
-                      className={`kanban-card${dragging ? ' is-dragging' : ''}${dropClass}`}
-                      padding={3}
-                      elevation="med"
-                      width="100%"
-                      draggable
-                      data-row-id={row._id}
-                      aria-label={`${title} card`}
-                      xstyle={widgetStyles.kanbanCard}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onDragStart={(event) => {
-                        event.stopPropagation()
-                        event.dataTransfer.setData(CARD_MIME, row._id)
-                        event.dataTransfer.setData('text/plain', row._id)
-                        event.dataTransfer.effectAllowed = 'move'
-                        setDraggingId(row._id)
-                      }}
-                      onDragEnd={() => {
-                        setDraggingId(null)
-                        setDropHint(null)
-                      }}
-                    >
-                      <VStack gap={1}>
-                        <Heading level={4}>{title}</Heading>
-                        {details && (
-                          <Text type="supporting" color="secondary">
-                            {details}
-                          </Text>
-                        )}
-                      </VStack>
-                    </Card>
-                  )
-                })}
-              </VStack>
             )}
-            {titleField && (
-              <TextInput
-                label={`New card in ${columnLabel(column)}`}
-                isLabelHidden
-                size="sm"
-                placeholder="Add a card"
-                value={drafts[column] ?? ''}
-                isDisabled={full}
-                disabledMessage={`This board already has ${LIMITS.rowsPerWidget} cards.`}
-                status={
-                  errors[column]
-                    ? { type: 'error', message: errors[column] }
-                    : undefined
-                }
-                onChange={(value) => {
-                  setDrafts((current) => ({ ...current, [column]: value }))
-                  setErrors((current) => ({ ...current, [column]: '' }))
-                }}
-                onEnter={() => addCard(column)}
-                width="100%"
-              />
-            )}
-            <Button
-              label="Add card"
-              variant="secondary"
-              size="sm"
-              isDisabled={full}
-              tooltip={
-                full
-                  ? `This board already has ${LIMITS.rowsPerWidget} cards.`
-                  : undefined
-              }
-              onClick={() => addCard(column)}
-            />
           </VStack>
         )
-      })}
-    </HStack>
+      }}
+      emptyColumn={
+        <Text type="supporting" color="secondary">
+          Drop a card here, or add one below.
+        </Text>
+      }
+      columnTop={(column, count) => (
+        <VStack gap={1}>
+          <Heading level={3}>{column.label}</Heading>
+          <Text type="supporting" color="secondary">
+            {count} {count === 1 ? 'card' : 'cards'}
+          </Text>
+        </VStack>
+      )}
+      columnBottom={(column) => (
+        <VStack gap={2}>
+          {titleField && (
+            <TextField
+              label={`New card in ${column.label}`}
+              isLabelHidden
+              size="sm"
+              placeholder={full ? fullMessage : 'Add a card'}
+              value={drafts[column.key] ?? ''}
+              isDisabled={full}
+              error={errors[column.key] || undefined}
+              onValueChange={(value) => setDraft(column.key, value)}
+              onEnter={() => addCard(column.key, 'human')}
+            />
+          )}
+          <AgentButton
+            label="Add card"
+            name={`Add card to ${column.label}`}
+            variant="secondary"
+            size="sm"
+            isDisabled={full}
+            tooltip={full ? fullMessage : undefined}
+            onPress={(actor) => addCard(column.key, actor)}
+          />
+        </VStack>
+      )}
+    />
   )
 }

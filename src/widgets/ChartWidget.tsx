@@ -2,36 +2,14 @@ import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Text } from '@astryxdesign/core/Text'
 import { VStack } from '@astryxdesign/core/VStack'
 import { lazy, Suspense } from 'react'
-import type {
-  ChartWidget as ChartWidgetModel,
-  DataSet,
-} from '../model/types'
+import type { ChartWidget as ChartWidgetModel } from '../model/types'
 import { effectiveDataset } from '../store/selectors'
 import { useBoardStore } from '../store/boardStore'
-import { chartProblem, prepareChartData, type ChartDatum } from './chartData'
+import { ChartPoints } from '../uisdk/ChartPoints'
+import { chartPointsOf, chartProblem, prepareChartData, sortChartData } from './chartData'
 import { widgetStyles } from './styles'
 
 const ChartRenderer = lazy(() => import('./ChartRenderer'))
-
-function sortChartData(
-  data: ChartDatum[],
-  widget: ChartWidgetModel,
-  dataset: DataSet,
-): ChartDatum[] {
-  const xField = dataset.fields.find(
-    (field) => field.key === widget.config.xField,
-  )
-  if (
-    xField?.type !== 'date' &&
-    widget.config.xField !== '_createdAt' &&
-    widget.config.xField !== '_updatedAt'
-  ) {
-    return data
-  }
-  return [...data].sort((left, right) =>
-    String(left.__label).localeCompare(String(right.__label)),
-  )
-}
 
 export function ChartWidgetView({
   widget,
@@ -52,7 +30,7 @@ export function ChartWidgetView({
         isCompact
         headingLevel={3}
         title="Source widget was removed."
-        description="Point this chart at another widget with update_widget."
+        description="The widget this chart showed is gone. Ask the agent to show data from another widget, or undo the delete."
       />
     )
   }
@@ -95,6 +73,10 @@ export function ChartWidgetView({
           yFields={widget.config.yFields}
         />
       </Suspense>
+      <ChartPoints
+        points={chartPointsOf(data, widget, dataset)}
+        caption={(label) => <Text type="supporting">{label}</Text>}
+      />
     </VStack>
   )
 }

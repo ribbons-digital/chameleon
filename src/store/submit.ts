@@ -63,6 +63,7 @@ export function appendRows(
   actor: Actor,
   summary: string,
   rationale?: string,
+  viaAct = false,
 ): AppendRowsResult {
   const widget = findWidget(widgetId)
   if (!widget) {
@@ -135,6 +136,7 @@ export function appendRows(
       action: 'add_rows',
       summary,
       rationale,
+      viaAct,
     },
     (draft) => {
       const target = draft.widgets.find(
@@ -194,10 +196,14 @@ export function submitFormValues(
   actor: Actor = 'human',
 ): AppendRowsResult {
   const widget = findWidget(widgetId)
+  // Actor `agent` comes only from the form's UI SDK submit button during an
+  // `act` step, so the row joins the act group.
   return appendRows(
     widgetId,
     [values],
     actor,
     `Submitted “${widget?.title ?? 'form'}”`,
+    undefined,
+    actor === 'agent',
   )
 }

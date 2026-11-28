@@ -88,7 +88,7 @@ export function chartProblem(
   if (dataset.fields.length === 0) {
     return {
       title: 'No fields yet',
-      description: 'Ask the agent to bind fields for this chart.',
+      description: 'Ask the agent which data this chart should show.',
     }
   }
   const byKey = new Map(dataset.fields.map((field) => [field.key, field]))
@@ -98,7 +98,7 @@ export function chartProblem(
     if (widget.config.aggregate === 'count' && key !== widget.config.xField) continue
     return {
       title: `This chart uses field ${key}, which no longer exists.`,
-      description: 'Ask the agent to point the chart at an existing field with update_widget.',
+      description: 'Ask the agent to chart a field that still exists.',
     }
   }
   if (widget.config.aggregate !== 'count') {
@@ -119,4 +119,49 @@ export function chartProblem(
     }
   }
   return undefined
+}
+
+/** Date-like x values read in time order; other charts keep the data order. */
+export function sortChartData(
+  data: ChartDatum[],
+  widget: ChartWidget,
+  dataset: DataSet,
+): ChartDatum[] {
+  const xField = dataset.fields.find(
+    (field) => field.key === widget.config.xField,
+  )
+  if (
+    xField?.type !== 'date' &&
+    widget.config.xField !== '_createdAt' &&
+    widget.config.xField !== '_updatedAt'
+  ) {
+    return data
+  }
+  return [...data].sort((left, right) =>
+    String(left.__label).localeCompare(String(right.__label)),
+  )
+}
+
+export type ChartPoint = { value: string; label: string }
+
+/**
+ * Each point of the chart in words, such as "2026-11-26: Blood sugar 132".
+ * The agent reads these; a keyboard user hears them one by one.
+ */
+export function chartPointsOf(
+  data: ChartDatum[],
+  widget: ChartWidget,
+  dataset: DataSet,
+): ChartPoint[] {
+  const labelOf = (key: string) =>
+    dataset.fields.find((field) => field.key === key)?.label ?? key
+  return data.map((datum, index) => {
+    const values = Object.keys(datum)
+      .filter((key) => key !== '__label')
+      .map((key) => `${labelOf(key)} ${datum[key]}`)
+    return {
+      value: String(index),
+      label: `${datum.__label}: ${values.join(', ') || 'no value'}${widget.config.aggregate === 'none' ? '' : ` (${widget.config.aggregate})`}`,
+    }
+  })
 }

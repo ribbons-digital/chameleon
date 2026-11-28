@@ -29,6 +29,7 @@ export function AgentCheckbox({
   onCheckedChange,
   isDisabled = false,
   size = 'md',
+  showLabel = false,
 }: {
   /** The accessible name. The agent finds the control by it. */
   label: string
@@ -37,6 +38,8 @@ export function AgentCheckbox({
   onCheckedChange: (checked: boolean, actor: Actor) => void
   isDisabled?: boolean
   size?: 'sm' | 'md'
+  /** Shows the label beside the box, inside the control, so a click on it toggles too. */
+  showLabel?: boolean
 }) {
   const indicatorRef = useRef<HTMLSpanElement>(null)
   const { focusProps } = useIndicatorFocusRing(indicatorRef, isDisabled)
@@ -45,14 +48,17 @@ export function AgentCheckbox({
 
   return (
     <Checkbox
-      aria-label={label}
+      aria-label={showLabel ? undefined : label}
       checked={checked}
       disabled={isDisabled}
       onCheckedChange={(next, details) => {
         onCheckedChange(next === true, actorFromSource(details.source))
       }}
       className={scope.className}
-      style={isDisabled ? DISABLED_STYLE : BUTTON_STYLE}
+      style={{
+        ...(isDisabled ? DISABLED_STYLE : BUTTON_STYLE),
+        ...(showLabel ? WITH_LABEL_STYLE : undefined),
+      }}
       {...focusProps}
     >
       <span ref={indicatorRef} style={INDICATOR_SLOT_STYLE}>
@@ -62,6 +68,7 @@ export function AgentCheckbox({
           isDisabled={isDisabled}
         />
       </span>
+      {showLabel ? <span style={LABEL_STYLE}>{label}</span> : null}
     </Checkbox>
   )
 }
@@ -80,6 +87,18 @@ const BUTTON_STYLE: CSSProperties = {
   borderRadius: 'var(--radius-inner)',
   outlineStyle: 'none',
   cursor: 'pointer',
+}
+
+// With its label, the control sits at the start of its row, as Astryx CheckboxInput does.
+const WITH_LABEL_STYLE: CSSProperties = { alignSelf: 'flex-start', justifyContent: 'flex-start' }
+
+const LABEL_STYLE: CSSProperties = {
+  marginInlineStart: 'var(--spacing-2)',
+  fontFamily: 'var(--font-family-body)',
+  fontSize: 'var(--text-body-size)',
+  lineHeight: 'var(--text-body-leading)',
+  color: 'var(--color-text-primary)',
+  textAlign: 'start',
 }
 
 const DISABLED_STYLE: CSSProperties = { ...BUTTON_STYLE, cursor: 'default' }

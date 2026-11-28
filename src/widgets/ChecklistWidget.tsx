@@ -1,16 +1,19 @@
-import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
-import { IconButton } from '@astryxdesign/core/IconButton'
+import { FieldStatus } from '@astryxdesign/core/Field'
 import { List, ListItem } from '@astryxdesign/core/List'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Text } from '@astryxdesign/core/Text'
-import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { LIMITS } from '../model/limits'
-import type { ChecklistWidget as ChecklistWidgetModel, Row } from '../model/types'
-import { humanAddRow, humanDeleteRow, updateCellAs } from '../store/human'
+import type { Actor, ChecklistWidget as ChecklistWidgetModel, Row } from '../model/types'
+import { addRowAs, humanDeleteRow, updateCellAs } from '../store/human'
+import { AgentButton, AgentIconButton } from '../uisdk/AgentButton'
 import { AgentCheckbox } from '../uisdk/AgentCheckbox'
+import { TextField } from '../uisdk/fields'
+import { inputBoxLook } from '../uisdk/inputBox'
+import { InlineText } from '../uisdk/InlineText'
+import { onSaveFrom } from '../uisdk/save'
 import { useBoardDensity } from './density'
 
 function sortItems(rows: Row[], sortBy: ChecklistWidgetModel['config']['sortBy']): Row[] {
@@ -27,6 +30,9 @@ function sortItems(rows: Row[], sortBy: ChecklistWidgetModel['config']['sortBy']
 
 export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }) {
   const [draft, setDraft] = useState('')
+  // The agent can fill the field and press Add item in one act call, before
+  // React renders again, so the press reads the newest text from here.
+  const draftRef = useRef('')
   const density = useBoardDensity()
   const fields = widget.dataset.fields
   const textField = fields.find((field) => field.key === 'text')
@@ -41,11 +47,28 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
   const total = widget.dataset.rows.length
   const full = total >= LIMITS.rowsPerWidget
 
-  const addItem = () => {
-    const text = draft.trim()
-    if (!text) return
-    const result = humanAddRow(widget.id, { text, done: false }, `Added “${text}”`)
-    if (result.ok) setDraft('')
+  const updateDraft = (next: string) => {
+    draftRef.current = next
+    setDraft(next)
+  }
+
+  const addItem = (actor: Actor) => {
+    const text = draftRef.current.trim()
+    if (!text) {
+      if (actor === 'agent') throw new Error('Fill "New item" before you press Add item.')
+      return
+    }
+    const result = addRowAs(
+      actor,
+      widget.id,
+      { text, done: false },
+      `Added “${text}”`,
+    )
+    if (!result.ok) {
+      if (actor === 'agent') throw new Error(result.message)
+      return
+    }
+    updateDraft('')
   }
 
   return (
@@ -75,7 +98,30 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
             return (
               <ListItem
                 key={row._id}
-                label={label}
+                label={
+                  <InlineText
+                    label={label}
+                    inputLabel={`Rename ${label}`}
+                    value={label}
+                    display={label}
+                    inputLook={inputBoxLook('sm')}
+                    error={(message) => (
+        <FieldStatus type="error" message={message} variant="detached" />
+      )}
+                    onSave={onSaveFrom((text, actor) => {
+                      const next = text.trim()
+                      if (!next) return { ok: false, message: 'Give the item a name.' }
+                      return updateCellAs(
+                        actor,
+                        widget.id,
+                        row._id,
+                        textField,
+                        next,
+                        `Renamed “${label}” to “${next}” in ${widget.title}`,
+                      )
+                    })}
+                  />
+                }
                 description={due ? `Due ${due}` : undefined}
                 startContent={
                   <AgentCheckbox
@@ -96,13 +142,14 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
                   />
                 }
                 endContent={
-                  <IconButton
+                  <AgentIconButton
                     label={`Delete ${label}`}
                     tooltip="Delete item"
                     size="sm"
                     variant="ghost"
                     icon={<Text>×</Text>}
-                    onClick={() => humanDeleteRow(widget.id, row._id)}
+                    confirm={`Deletes “${label}” from ${widget.title}`}
+                    onPress={() => humanDeleteRow(widget.id, row._id)}
                   />
                 }
               />
@@ -110,18 +157,16 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
           })}
         </List>
       )}
-      <TextInput
+      <TextField
         label="New item"
         isLabelHidden
-        placeholder="Add an item"
+        placeholder={full ? `This checklist already has ${LIMITS.rowsPerWidget} items.` : 'Add an item'}
         value={draft}
         isDisabled={full}
-        disabledMessage={`This checklist already has ${LIMITS.rowsPerWidget} items.`}
-        onChange={setDraft}
-        onEnter={addItem}
-        width="100%"
+        onValueChange={(next) => updateDraft(next)}
+        onEnter={() => addItem('human')}
       />
-      <Button
+      <AgentButton
         label="Add item"
         variant="secondary"
         size="sm"
@@ -131,7 +176,7 @@ export function ChecklistWidgetView({ widget }: { widget: ChecklistWidgetModel }
             ? `This checklist already has ${LIMITS.rowsPerWidget} items.`
             : undefined
         }
-        onClick={addItem}
+        onPress={(actor) => addItem(actor)}
       />
     </VStack>
   )

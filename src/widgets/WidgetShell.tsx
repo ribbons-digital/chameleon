@@ -2,7 +2,6 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Card } from '@astryxdesign/core/Card'
 import { HStack } from '@astryxdesign/core/HStack'
-import { IconButton } from '@astryxdesign/core/IconButton'
 import { Text } from '@astryxdesign/core/Text'
 import { Token } from '@astryxdesign/core/Token'
 import { VStack } from '@astryxdesign/core/VStack'
@@ -12,6 +11,9 @@ import { deleteConfirmation } from './deleteConfirmation'
 import type { Widget } from '../model/types'
 import { useBoardStore } from '../store/boardStore'
 import { humanDeleteWidget } from '../store/human'
+import { AgentIconButton } from '../uisdk/AgentButton'
+import { WidgetSection } from '../uisdk/WidgetSection'
+import { sectionItems } from './sectionItems'
 import { widgetStyles } from './styles'
 import { WidgetTitle } from './WidgetTitle'
 
@@ -58,58 +60,61 @@ export function WidgetShell({
     : undefined
   return (
     <>
-      <Card height="100%" padding={4} elevation="low" xstyle={widgetStyles.shell}>
-        <VStack gap={3} height="100%">
-          <header className="widget-drag-handle">
-            <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
-              <WidgetTitle widget={widget} />
-              <HStack gap={1} vAlign="center">
-                {widget.type === 'form' &&
-                  mintedTools.map((record) => (
-                    <Token
-                      key={record.toolName}
-                      size="sm"
-                      color="yellow"
-                      label={`⚡ ${record.toolName}`}
-                    />
-                  ))}
-                <Token
-                  size="sm"
-                  color={typeColor[widget.type]}
-                  label={widget.type}
-                />
-                <IconButton
-                  label={`Delete ${widget.title}`}
-                  tooltip="Delete widget"
-                  size="sm"
-                  variant="ghost"
-                  icon={<Text>×</Text>}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    const dependents = findDependents(
-                      useBoardStore.getState().document,
-                      widget.id,
-                    )
-                    if (dependents.length > 0) setPendingDelete(dependents)
-                    else humanDeleteWidget(widget.id)
-                  }}
-                />
+      <WidgetSection title={widget.title} items={sectionItems(widget, widgets)}>
+        <Card height="100%" padding={4} elevation="low" xstyle={widgetStyles.shell}>
+          <VStack gap={3} height="100%">
+            <header className="widget-drag-handle">
+              <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+                <WidgetTitle widget={widget} />
+                <HStack gap={1} vAlign="center">
+                  {widget.type === 'form' &&
+                    mintedTools.map((record) => (
+                      <Token
+                        key={record.toolName}
+                        size="sm"
+                        color="yellow"
+                        label={`⚡ ${record.toolName}`}
+                      />
+                    ))}
+                  <Token
+                    size="sm"
+                    color={typeColor[widget.type]}
+                    label={widget.type}
+                  />
+                  <AgentIconButton
+                    label="Delete widget"
+                    tooltip="Delete widget"
+                    size="sm"
+                    variant="ghost"
+                    icon={<Text>×</Text>}
+                    confirm={`Deletes the widget “${widget.title}” and its data`}
+                    onPress={(_actor, event) => {
+                      event.stopPropagation()
+                      const dependents = findDependents(
+                        useBoardStore.getState().document,
+                        widget.id,
+                      )
+                      if (dependents.length > 0) setPendingDelete(dependents)
+                      else humanDeleteWidget(widget.id)
+                    }}
+                  />
+                </HStack>
               </HStack>
-            </HStack>
-          </header>
-          <VStack gap={2} height="100%" xstyle={widgetStyles.body}>
-            {missingSources.length > 0 && (
-              <Banner
-                status="warning"
-                container="card"
-                title="Source widget was removed."
-                description={`${missingSources.join(', ')} pointed to rows in it. Undo the delete, or ask the agent to change ${missingSources.length === 1 ? 'this field' : 'these fields'}.`}
-              />
-            )}
-            {children}
+            </header>
+            <VStack gap={2} height="100%" xstyle={widgetStyles.body}>
+              {missingSources.length > 0 && (
+                <Banner
+                  status="warning"
+                  container="card"
+                  title="Source widget was removed."
+                  description={`${missingSources.join(', ')} pointed to rows in it. Undo the delete, or ask the agent to change ${missingSources.length === 1 ? 'this field' : 'these fields'}.`}
+                />
+              )}
+              {children}
+            </VStack>
           </VStack>
-        </VStack>
-      </Card>
+        </Card>
+      </WidgetSection>
       {confirmation && (
         <AlertDialog
           isOpen
