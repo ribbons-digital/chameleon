@@ -85,6 +85,9 @@ The table, kanban, and form show a reference as the target row's first non-empty
   Its text names each dependent, says it will show "Source widget was removed.", and says the human can undo this.
   The confirm button is "Delete widget"; Cancel keeps the widget.
   A widget without dependents deletes at once, as before.
+- **Sections for the agent.** Each widget's root is a UI SDK section named by the widget title (`src/uisdk/WidgetSection.tsx`).
+  `query({ within: "<widget title>" })` lists the widget's rows as items, and an `act` ref such as `"Guest list > Cells"` names a control inside one widget.
+  Each widget's delete button is "Delete widget", marked `data-agent-confirm`, so `act` refuses it and tells the agent to ask the person or use `remove_widget`.
   After the delete, a dependent chart and a widget with a dangling reference field show "Source widget was removed."
 - **Fixed-schema types**: `checklist` has an implicit schema and rejects `bind_data`; `note` has
   no dataset at all. Everything else (`table`, `kanban`, `chart` w/o source, `form`) requires
@@ -104,7 +107,18 @@ const TableConfig = z.object({
 }).strict();
 ```
 
-Human affordances: inline cell editing, add-row footer, column sort by header click, row delete.
+Human affordances: cell editing in place, add-row footer, row delete.
+The cells are a UI SDK grid named "Cells" (`src/uisdk/DataGrid.tsx`).
+Click or the arrow keys select a cell.
+Enter, F2, a second click, or typing edits a text cell; Enter saves and Escape cancels.
+Space or Enter flips a yes-or-no cell.
+Enter opens the choices of a select or reference cell; the list opens on the current choice.
+Shift with the arrow keys selects a block; copy and paste work on the block.
+On a narrow screen, the table keeps readable columns and scrolls sideways.
+Each row has a delete button named "Delete <row label>", marked `data-agent-confirm`.
+Through `act`, the agent uses `setCell(row, column, value)` and `paste(row, column, text)` on "Cells".
+`row` is the row's label, its number from 1, or its id; `column` is the column label.
+`paste` takes tab-separated columns and one line per row.
 Cross-checks at validation: `columnOrder` and `sort.field` must reference existing field keys
 (`FIELD_NOT_FOUND` otherwise).
 
@@ -123,8 +137,14 @@ const KanbanConfig = z.object({
 
 Columns = the group-by field's `options` (plus an automatic "No status" column for empty
 values). Human affordances: drag card between columns (writes the group-by field → command log),
-add-card button per column. Cross-checks: `groupByField` exists and is `select`;
+add-card input and button per column. Cross-checks: `groupByField` exists and is `select`;
 title/detail fields exist.
+
+The cards are a UI SDK transfer list named "Cards" (`src/uisdk/KanbanBoard.tsx`).
+With the keyboard, Space or Enter picks a card up, the arrow keys move it, Space or Enter drops it, and Escape puts it back.
+Through `act`, the agent uses `moveCard(card, column, position?)` on "Cards".
+`card` is the card title, `column` the column name, and `position` its place in the column from 1; without it the card goes last.
+Each column's input is "New card in <column>" and its button is "Add card to <column>".
 
 ### 3.3 `checklist`
 
@@ -153,6 +173,9 @@ Human affordances: checkbox toggle, inline text edit, add-item input, due-date p
 The checkbox is a UI SDK Checkbox (`src/uisdk/AgentCheckbox.tsx`) with the Astryx checkbox look, so the operate tools can see it.
 Its accessible name is `Mark <item> done`.
 A change with `source: "agent"` logs actor `agent`; any other source logs actor `human`.
+Each item's text is a UI SDK inline edit named after the item; F2, Enter, or a double click edits it, and `act` renames it with `setValue`.
+The add-item input is "New item" and its button is "Add item".
+Each item's delete button is "Delete <item>", marked `data-agent-confirm`.
 
 ### 3.4 `chart`
 
@@ -177,12 +200,19 @@ Empty states, checked in this order, each naming the true cause:
 
 | Cause | Title | Description |
 |---|---|---|
-| The source widget is gone | Source widget was removed. | Point this chart at another widget with update_widget. |
-| The dataset has no fields | No fields yet | Ask the agent to bind fields for this chart. |
-| `xField` or a `yFields` key is not a field | This chart uses field glucose, which no longer exists. | Ask the agent to point the chart at an existing field with update_widget. |
+| The source widget is gone | Source widget was removed. | The widget this chart showed is gone. Ask the agent to show data from another widget, or undo the delete. |
+| The dataset has no fields | No fields yet | Ask the agent which data this chart should show. |
+| `xField` or a `yFields` key is not a field | This chart uses field glucose, which no longer exists. | Ask the agent to chart a field that still exists. |
 | A y field is not a number (and `aggregate` is not `count`) | This chart needs a number field, but Note is text. | Ask the agent to chart a number field, or to count rows instead. |
 | The dataset has no rows | No data yet | Add rows to draw this chart. |
 | Rows exist, but none has a value to plot | Nothing to chart yet | None of the 3 rows have a value in the fields this chart uses. |
+
+The page text never names a tool.
+
+The points are also a UI SDK list named "Chart points" (`src/uisdk/ChartPoints.tsx`), out of sight.
+Tab reaches it; the arrow keys, Home, and End move between points, and a caption under the chart shows the point that has focus.
+Each point reads like "2026-11-25: Blood sugar 96".
+The agent reads the points with `query({ within: "<chart title>" })` or the snapshot; the chart has no `act` actions.
 
 ### 3.5 `note`
 
@@ -195,6 +225,8 @@ const NoteConfig = z.object({
 
 Rendered markdown (headings, lists, bold, links, task-list syntax read-only). Human affordance:
 click-to-edit textarea. The agent updates content via `update_widget({ config: { markdown } })`.
+The text is a UI SDK inline edit named "Note text"; `act` replaces it with `setValue`.
+Enter or the "Edit note" button edits; Ctrl+Enter or Cmd+Enter saves, and Escape cancels.
 No dataset; row tools return `WRONG_WIDGET_TYPE`.
 
 ### 3.6 `form`
@@ -211,9 +243,17 @@ const FormConfig = z.object({
 ```
 
 Human affordances: fill + submit (validated with the same `validateValue` as minted tools —
-byte-identical acceptance is a test), edit recent submissions inline. Widget header shows a badge
+byte-identical acceptance is a test), and a list of recent submissions. Widget header shows a badge
 when a minted tool is attached: `⚡ log_blood_sugar` — this is the on-screen artifact the demo
 zooms in on.
+
+The fields are UI SDK inputs, each named by its field label (`src/widgets/FormWidget.tsx`).
+Text, URL, and color fields are text inputs; a number field is a number input; a date or time field is a date or time picker.
+A datetime field is a date picker and a time picker.
+A yes-or-no field is a checkbox; a select, multi-select, or reference field is a select.
+The submit button is named by `submitLabel`.
+Through `act`, the agent fills a field with `setValue` and presses the submit button.
+One `act` call that fills and submits logs one entry, such as `Submitted “Blood sugar log” (via act)`.
 
 ## 4. Limits (single source: `model/limits.ts`)
 

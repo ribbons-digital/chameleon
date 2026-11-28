@@ -36,7 +36,7 @@ Switch gears. I'm tracking my job search.
 I'm managing my type 2 diabetes. I want to log blood sugar readings and see trends.
 ```
 
-Stable Chrome without WebMCP still loads the app. You will see a dismissable banner and a token that reads `18 tools ready`. Hand edits still work: **Add widget** places a note, checklist, or table; board and widget names can be corrected inline; and every widget can be dragged, resized, edited, and deleted. Agents need ChatGPT's browser or Canary with the flag.
+Stable Chrome without WebMCP still loads the app. You will see a dismissable banner and a token that reads `18 tools ready`. Hand edits still work: **Add widget** places a note, checklist, or table; board and widget names can be corrected inline; and every widget can be dragged, resized, edited, and deleted. Every control inside a widget also works with the keyboard. Agents need ChatGPT's browser or Canary with the flag.
 
 On viewports narrower than 700px the grid stacks to one column and drag/resize is off, so a phone does not scramble stored layout.
 
@@ -67,10 +67,21 @@ Every static mutation also accepts optional `expectedStateVersion` from the late
 `STALE_STATE` without overwriting that work.
 
 **Operate tools.** `snapshot`, `query`, and `act` come from [UI SDK](https://ui-sdk.dev)'s agent bridge.
-They let an agent see and use the controls inside widgets.
-Today that is the checklist checkbox: `act` with `{ "ref": "Book venue", "action": "setChecked", "args": [true] }` checks the item off.
+They let an agent see and use the controls inside all six widget types, the same controls a person uses with the mouse or keyboard.
+Each widget is a section named by its title, so `query({ "within": "Guest list" })` lists that widget's rows, and a ref such as `"Guest list > Cells"` names a control inside it.
+
+| Widget | Example `act` step |
+|---|---|
+| checklist | `{ "ref": "Venue checklist > Mark Book venue done", "action": "setChecked", "args": [true] }` |
+| form | `{ "ref": "Blood sugar log > Reading", "action": "setValue", "args": [104] }`, then `press` on the submit button |
+| kanban | `{ "ref": "Vendors > Cards", "action": "moveCard", "args": ["Caterer", "Booked"] }` |
+| table | `{ "ref": "Guest list > Cells", "action": "setCell", "args": ["Sam Patel", "RSVP", "Yes"] }`, or `paste` for a block |
+| note | `{ "ref": "Budget notes > Note text", "action": "setValue", "args": ["## Budget"] }` |
+| chart | none; `query({ "within": "Readings over time" })` reads the points |
+
 One `act` call is one activity entry, ending in `(via act)`, and one `undo` step.
 `act` also takes optional `rationale` and `expectedStateVersion`.
+`act` never deletes: delete buttons are marked for a person, and the refusal points the agent to `delete_rows` or `remove_widget`.
 App controls, such as the header and the activity footer, are hidden from these tools.
 
 **Minted tools.** After `create_form_tool` on a form with `reading` (number, required) and `context` (`fasting` or `after_meal`), the page registers `log_blood_sugar`. One call appends one validated row. The form header shows a ⚡ token with that name. The tool survives reload until the form is deleted or `remove_minted_tool` runs.

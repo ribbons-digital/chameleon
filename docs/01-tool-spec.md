@@ -623,9 +623,28 @@ Chameleon does not use UI SDK's `registerTools`.
 The definitions live in `src/webmcp/tools/operate.ts`; the bridge lives in `src/uisdk/agent.ts`.
 
 - Each description is UI SDK's own text plus one added sentence: "Call describe_current_state first. Use this to use controls inside widgets; use the static and view tools to create or restructure widgets."
-- They see only UI SDK controls. Today that is the checklist checkbox (`Mark <item> done`).
+- They see only UI SDK controls. All six widget types use them (see the table below).
 - App controls (the header with Add widget and Reset canvas, and the activity footer) sit inside `data-agent-hidden`.
-- The bridge's `allow` refuses any step on a control marked `data-agent-confirm`.
+- Each widget's root is a section named by the widget title.
+  `query({ within: "<widget title>" })` lists that widget's rows, or a chart's points, as items.
+  A ref such as `"Guest list > Cells"` names a control inside one widget.
+- The bridge's `allow` refuses any step on a control marked `data-agent-confirm`: "Delete widget", a table row's "Delete <row>", and a checklist item's "Delete <item>".
+  The refusal says: `Needs a person: "<what it deletes>". The act tool never does this. Ask the person to do it on the board, or use delete_rows for a row or remove_widget for a widget; undo can reverse those.`
+  Nothing changes.
+
+| Widget | Controls the agent sees | `act` actions |
+|---|---|---|
+| checklist | `Mark <item> done` checkbox; each item's text, named by the item; `New item` and `Add item` | `setChecked(true\|false)`; `setValue(text)` renames; `setValue` then `press` adds |
+| form | one input per field, named by its label; the submit button, named by `submitLabel` | `setValue(value)` on each field, then `press` on the button |
+| kanban | `Cards`; `New card in <column>` and `Add card to <column>` | `moveCard(card, column, position?)`; `setValue` then `press` adds |
+| table | `Cells`; `Add row` | `setCell(row, column, value)`; `paste(row, column, text)`; `press` adds a blank row |
+| note | `Note text` | `setValue(markdown)` replaces the text |
+| chart | `Chart points` | none; the points are items to read |
+
+- `moveCard`: `card` is the card title, `column` the column name, and `position` its place from 1. Without a position, the card goes last.
+- `setCell`: `row` is the row's label, its number from 1, or its id; `column` is the column label. The value is text, read as people type it, such as "yes" for a yes-or-no cell.
+- `paste`: `text` has tab-separated columns and one line per row, starting at that cell.
+- A bad name or value fails the step with a message that lists the real choices, and nothing changes.
 
 ### 3A.1 `act` (mutate)
 

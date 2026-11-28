@@ -39,6 +39,9 @@ MORE CLI:
 - Astryx is the look; UI SDK is the behavior. Use Astryx tokens and Astryx visuals (for example `useIndicator`) inside UI SDK parts.
 - Exception to "No <div>": inside `src/uisdk/` only, a UI SDK part may render its own element, and a raw `<span>` may hold an Astryx visual.
   Reason: Astryx `CheckboxInput` does not forward props and the ref to one DOM element, so it cannot be a UI SDK part's `render` element.
-  Astryx `Button` does forward them to its `<button>`.
+- Astryx forwarding, checked in Stage 2 (forwarding means props and the ref reach one DOM element, so it can be a part's `render` element):
+  - Forward: `Button`, `IconButton`, and `Card`.
+  - Do not forward: `CheckboxInput`, `TextInput`, `NumberInput`, `Selector`, `Switch`, `DateInput`, and `TextArea`.
+  - For an input that does not forward, render the UI SDK part's own element and give it the Astryx input look with `inputBoxLook` from `src/uisdk/inputBox.ts`.
 - Style those elements with tokens only (`var(--color-*)`, `var(--radius-*)`, `var(--spacing-*)`). No raw hex or px.
 - A UI SDK change callback's `details.source === "agent"` means actor `agent`; use `actorFromSource` from `src/uisdk/source.ts`.
