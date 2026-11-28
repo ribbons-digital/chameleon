@@ -25,9 +25,12 @@ type DataSet = {
 type Field = {
   key: string;                      // /^[a-z][a-z0-9_]{0,39}$/  — stable identity
   label: string;                    // 1–60 chars — display name
-  type: 'text'|'number'|'date'|'select'|'boolean'|'url';
+  type: 'text'|'number'|'date'|'select'|'boolean'|'url'
+      |'time'|'datetime'|'multi_select'|'color'|'reference';
   required: boolean;                // default false
-  options?: string[];               // select only: 1–30 options, unique
+  options?: string[];               // select and multi_select only: 1-30 options, unique
+  target?: string;                  // reference only, required: "self" or a widget id
+  multiple?: boolean;               // reference only: true stores an array of row ids
   description?: string;             // ≤200 chars; flows into minted-tool schemas
 };
 
@@ -50,6 +53,17 @@ tools — one function, `validateValue(field, value)`):
 | select | one of `options` | trimmed, case-sensitive match only |
 | boolean | boolean | `"true"`/`"false"` strings parsed |
 | url | string passing `URL()` parse, http(s) only | none |
+| time | `HH:mm`, 24-hour, `00:00` to `23:59` | `"9:05"` becomes `"09:05"` |
+| datetime | ISO 8601 date and time with `Z` or an offset, seconds optional | Date objects become ISO strings; `yyyy-mm-dd` becomes local midnight with the local offset |
+| multi_select | array of unique values from `options` | a single string becomes a one-item array; items trimmed |
+| color | `#rrggbb`, lowercase | `#abc` expands to `#aabbcc`; uppercase is lowercased |
+| reference | a row id (`multiple`: an array of unique row ids) of a row that exists in the target | none |
+
+An empty string, `null`, or an empty array counts as no value.
+So a required multi_select or reference rejects `[]`.
+A reference id is checked against the target's rows by add_rows, update_rows, the form, the table editor, and minted tools.
+The format alone is checked when no board is available.
+The table, kanban, and form show a reference as the target row's first non-empty text or select value (else "Untitled row"), and show "Deleted row" for an id whose row is gone.
 
 ## 2. Data-binding model
 
@@ -58,8 +72,20 @@ tools — one function, `validateValue(field, value)`):
   is the health-log demo: the minted `log_blood_sugar` tool appends to the form's dataset and the
   chart re-renders live). The reference is read-only; deleting the source leaves the chart in an
   empty "source removed" state. Cycles are impossible (charts have no own consumers).
+- **Reference fields** are the second read-only link between widgets.
+  A reference field stores row ids from its `target`: `"self"` for the same widget, or another widget id.
+  Deleting rows clears references to them in the same change, so one undo restores both.
 - `bind_data` replaces the field list and migrates rows (kept keys survive; removed keys drop;
   select values outside new options clear; type changes re-coerce, clearing on failure).
+  A field with `renamedFrom` moves its values to the new key, and the widget config, source charts, and minted tool follow.
+- **Dependents.** A widget that reads another widget is its dependent: a chart with `sourceWidgetId`, or a reference field whose `target` is that widget.
+  The agent cannot remove a widget that has dependents, or remove or retype a field they use (`FIELD_IN_USE`).
+  The human can delete such a widget after a confirmation in the page.
+  The dialog title is "Delete “Blood sugar log”?".
+  Its text names each dependent, says it will show "Source widget was removed.", and says the human can undo this.
+  The confirm button is "Delete widget"; Cancel keeps the widget.
+  A widget without dependents deletes at once, as before.
+  After the delete, a dependent chart and a widget with a dangling reference field show "Source widget was removed."
 - **Fixed-schema types**: `checklist` has an implicit schema and rejects `bind_data`; `note` has
   no dataset at all. Everything else (`table`, `kanban`, `chart` w/o source, `form`) requires
   `bind_data` (or `fields` at `add_widget` time) before rows can exist.
@@ -145,8 +171,18 @@ const ChartConfig = z.object({
 
 Cross-checks: fields resolve against the **effective dataset** (own or source's); `yFields` must
 be `number` type (except `aggregate: 'count'`); `sourceWidgetId` must exist, be a dataset-bearing
-widget, and not be another chart. Date x-axes sort chronologically automatically. Empty states:
-"No data yet", "Source widget was removed."
+widget, and not be another chart. Date x-axes sort chronologically automatically.
+
+Empty states, checked in this order, each naming the true cause:
+
+| Cause | Title | Description |
+|---|---|---|
+| The source widget is gone | Source widget was removed. | Point this chart at another widget with update_widget. |
+| The dataset has no fields | No fields yet | Ask the agent to bind fields for this chart. |
+| `xField` or a `yFields` key is not a field | This chart uses field glucose, which no longer exists. | Ask the agent to point the chart at an existing field with update_widget. |
+| A y field is not a number (and `aggregate` is not `count`) | This chart needs a number field, but Note is text. | Ask the agent to chart a number field, or to count rows instead. |
+| The dataset has no rows | No data yet | Add rows to draw this chart. |
+| Rows exist, but none has a value to plot | Nothing to chart yet | None of the 3 rows have a value in the fields this chart uses. |
 
 ### 3.5 `note`
 
@@ -187,7 +223,7 @@ zooms in on.
 | Fields per dataset | 20 | bind_data / add_widget |
 | Rows per widget | 5,000 | add_rows |
 | Rows per add_rows / patches per update_rows / ids per delete_rows | 50 | row tools |
-| Select options | 30 | Field schema |
+| Select and multi_select options | 30 | Field schema |
 | Minted tools | 12 | create_form_tool |
 | Command-log entries kept | 500 (older entries compacted; undo window shrinks accordingly) | command log |
 | Note markdown | 20,000 chars | NoteConfig |
@@ -302,3 +338,18 @@ Notes that make this shape agent-friendly (deliberate choices):
   anything since I last looked?", and `humanChangesSinceLastDescribe` lists exactly those
   edits (newest first) so the agent does not need a second `get_activity_log` call to find out
   what changed.
+
+## 6. Saved format
+
+The board saves to `localStorage` under the key `chameleon-board-v1`.
+The key stays the same across format versions; the saved `version` number changes.
+The current version is 4, which adds the five new field types and `target` and `multiple` on fields.
+A version 3 board loads unchanged and is saved again as version 4.
+Boards older than version 3 go through the older converter first.
+
+If a saved board cannot be opened, the app does not lose it.
+This covers text that is not JSON, a board whose shape is wrong, and a board from a newer version.
+The app copies the saved text to `chameleon-board-v1-backup` and starts on an empty board.
+A banner says "Your saved board could not be opened", says the old board was kept in this browser, and gives the link to report it.
+The button "Start on the empty board" closes the banner.
+The backup stays when the empty board is saved.

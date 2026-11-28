@@ -248,7 +248,8 @@ in `details`.
 **Returns**: `{ ok, stateVersion, widgetId, position }` (final position after auto-placement).
 **Errors**: `INVALID_CONFIG` (per-type validation failed; `details` = expected schema),
 `LIMIT_EXCEEDED` (board max 24 widgets), `FIELD_NOT_FOUND` (config references a field key not in
-`fields`).
+`fields`), `WIDGET_NOT_FOUND` (a reference field's `target` names a widget that does not exist).
+A reference `target` must name a widget that has a dataset; otherwise the call fails with `INVALID_CONFIG`.
 
 **Generated JSON Schema** (representative example — the other tools compile mechanically the
 same way):
@@ -302,48 +303,83 @@ const UpdateWidgetInput = z.object({
 
 **Returns**: `{ ok, stateVersion, widgetId, position? }`; when position was requested, the returned
 position is the collision-resolved value persisted for that widget.
-**Errors**: `WIDGET_NOT_FOUND`, `INVALID_CONFIG`, `NO_CHANGES` (nothing passed).
+**Errors**: `WIDGET_NOT_FOUND`, `INVALID_CONFIG`, `NO_CHANGES` (nothing passed), `FIELD_IN_USE`.
+A chart with `sourceWidgetId` is checked against its source's fields, because those are the fields it draws.
+`FIELD_IN_USE` guards a config change that would break a dependent.
+No built-in widget type can trigger it yet; it is there for view widgets that read another widget's config.
 
 ---
 
 ### 3.6 `remove_widget` (mutate)
 
-> **Description:** Deletes a widget and its data rows. If the widget is a form with a minted
-> tool, that tool is unregistered immediately and will not come back on reload. If any chart uses
-> this widget as its data source, the chart stays but shows an empty state until re-pointed. The
-> human can undo this from the UI, and you can undo it with the undo tool.
+> **Description:** Deletes a widget and its data. Any minted tool owned by a form is removed from
+> the registry and persistence. Refused with FIELD_IN_USE while another widget reads this one (a
+> chart with sourceWidgetId, or a reference field that targets it): update or remove those
+> dependents first. Use this only when the whole widget should go; use delete_rows to keep its
+> schema. Undo restores the widget, rows, and minted tools.
 
 ```ts
 const RemoveWidgetInput = z.object({ widgetId: WidgetId, rationale: Rationale });
 ```
 
 **Returns**: `{ ok, stateVersion, removedWidgetId, unregisteredTools: string[] }`
-**Errors**: `WIDGET_NOT_FOUND`.
+**Errors**: `WIDGET_NOT_FOUND`, `FIELD_IN_USE`.
+
+Behavior change (Stage 1): earlier versions removed the widget and left dependent charts in an empty state.
+The agent now gets `FIELD_IN_USE` with `details.dependents`, and nothing changes.
+Each dependent is `{ widgetId, widgetTitle, uses }`; `uses` lists the field keys it reads (`_id` for a reference field).
+A reference field that targets its own widget (`target: "self"`) does not block removal.
+The human can still delete such a widget from the page after a confirmation; see `02-widget-grammar.md` section 2.
 
 ---
 
 ### 3.7 `bind_data` (mutate)
 
-> **Description:** Defines or replaces the field schema of a table, kanban, chart, or form
-> widget. Fields have a key (snake_case), label, and type: text, number, date (ISO yyyy-mm-dd),
-> select (with options), boolean, or url. Existing rows are migrated: values for kept keys
-> survive, removed keys are dropped, new keys start empty, and a select value not in the new
-> options is cleared. Checklist and note widgets have fixed schemas and reject this tool. If the
-> widget is a form with a minted tool, the minted tool's inputSchema is re-derived and
-> re-registered automatically — tell the user if you renamed fields they were using.
+> **Description:** Defines or replaces fields for a table, kanban, chart, or form; it never
+> inserts rows. To rename a field, give the new key with renamedFrom set to the old key: values
+> move, and charts, config, and the minted tool follow. Without renamedFrom, a missing key is a
+> removed field and its values drop. Removing a field, or changing its type, that another widget
+> uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new
+> schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows
+> yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys
+> and text|number|date|select|boolean|url|time|datetime|multi_select|color|reference types;
+> select and multi_select need options; reference needs target.
 
 ```ts
 const BindDataInput = z.object({
   widgetId: WidgetId,
-  fields: z.array(Field).min(1).max(20),
+  fields: z.array(Field.extend({
+    renamedFrom: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).optional(),
+  })).min(1).max(20),
   rationale: Rationale,
 });
 ```
 
-**Returns**: `{ ok, stateVersion, widgetId, fields, migratedRowCount, remintedTool?: string }`
-**Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE`, `INVALID_CONFIG` (duplicate keys, select
-without options, config references — e.g. kanban `groupByField` — that the new schema breaks;
-`details` names the broken reference).
+**Rename (`renamedFrom`).**
+A field with `renamedFrom: "reading"` and `key: "glucose"` renames `reading` to `glucose` in one change.
+Row values move to the new key and are then re-checked against the new type.
+The widget's own config follows (table `columnOrder` and `sort`, kanban `groupByField` and `cardFields`, chart `xField` and `yFields`).
+Every chart whose `sourceWidgetId` is this widget follows too.
+A minted form tool re-registers with the new key, so the old key is now rejected as `INVALID_INPUT`.
+Two fields may swap keys in one call.
+One undo reverts the whole rename.
+`renamedFrom` must name a current key (`FIELD_NOT_FOUND`), may appear once per old key, and the old key may not also be kept (`INVALID_CONFIG`).
+
+**Dependents.**
+Before it changes anything, bind_data finds the widgets that read this one.
+If the new fields remove a field a dependent uses, or change its type so the dependent can no longer use it, the call fails with `FIELD_IN_USE`.
+A chart's y fields must stay `number` unless its `aggregate` is `count`.
+A dependent that was already broken before this call does not block it.
+
+**Returns**: `{ ok, stateVersion, widgetId, fields, migratedRowCount, remintedTool?: string,
+renamed?: { from, to }[], followedBy?: string[] }`.
+`renamed` and `followedBy` (ids of the charts that followed a rename) appear only when a rename happened.
+The activity log summary ends with ` (renamed reading to glucose)`.
+**Errors**: `WIDGET_NOT_FOUND` (also: a reference `target` names a missing widget), `WRONG_WIDGET_TYPE`,
+`INVALID_CONFIG` (duplicate keys, select or multi_select without options, reference without
+`target`, a reference target without a dataset, config references (e.g. kanban `groupByField`)
+that the new schema breaks; `details` names the broken reference), `FIELD_NOT_FOUND`
+(`renamedFrom` names no current key), `FIELD_IN_USE` (`details.dependents`, as in §3.6).
 
 **Generated JSON Schema** (second representative example — note how `Field` inlines):
 
@@ -360,12 +396,19 @@ without options, config references — e.g. kanban `groupByField` — that the n
         "properties": {
           "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
           "label": { "type": "string", "minLength": 1, "maxLength": 60 },
-          "type": { "type": "string", "enum": ["text","number","date","select","boolean","url"] },
+          "type": { "type": "string",
+            "enum": ["text","number","date","select","boolean","url","time","datetime","multi_select","color","reference"] },
           "required": { "type": "boolean", "default": false },
           "options": { "type": "array", "items": { "type": "string", "minLength": 1 },
             "minItems": 1, "maxItems": 30,
-            "description": "Required when type is \"select\"; forbidden otherwise." },
-          "description": { "type": "string", "maxLength": 200 }
+            "description": "Required when type is \"select\" or \"multi_select\"; forbidden otherwise." },
+          "target": { "type": "string", "pattern": "^(?:self|w_[a-zA-Z0-9_-]{6,})$",
+            "description": "Required when type is \"reference\": \"self\" for rows of this widget, or another widget id. Forbidden otherwise." },
+          "multiple": { "type": "boolean",
+            "description": "Reference fields only. true stores an array of row ids instead of one." },
+          "description": { "type": "string", "maxLength": 200 },
+          "renamedFrom": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "description": "Rename: the existing key this field replaces." }
         },
         "required": ["key","label","type"], "additionalProperties": false } },
     "rationale": { "type": "string", "maxLength": 300,
@@ -399,6 +442,8 @@ const AddRowsInput = z.object({
 **Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE` (note), `NO_FIELDS_BOUND` (hint: call
 bind_data first), `INVALID_ROWS` (`details`: per-row index + issues), `LIMIT_EXCEEDED`
 (5,000 rows per widget).
+A reference value must be the id of a row that exists in the target widget now; otherwise the row fails with `INVALID_ROWS`.
+update_rows applies the same rule.
 
 ---
 
@@ -427,8 +472,9 @@ const UpdateRowsInput = z.object({
 
 ### 3.10 `delete_rows` (mutate)
 
-> **Description:** Deletes rows by id from one widget. Up to 50 per call. Deleted rows can be
-> restored with undo. If you intend to clear an entire widget, pass all row ids from
+> **Description:** Deletes rows by id from one widget. Up to 50 per call. References to these
+> rows in reference fields are cleared in the same change. Deleted rows and cleared references
+> can be restored with one undo. If you intend to clear an entire widget, pass all row ids from
 > read_widget_data rather than deleting the widget itself.
 
 ```ts
@@ -439,7 +485,10 @@ const DeleteRowsInput = z.object({
 });
 ```
 
-**Returns**: `{ ok, stateVersion, widgetId, deletedCount, rowCount }`
+**Returns**: `{ ok, stateVersion, widgetId, deletedCount, rowCount, clearedReferences?: number }`.
+`clearedReferences` counts the reference values removed from other rows, and appears only when it is above 0.
+A single reference is cleared; a multiple reference drops only the deleted ids.
+The human row delete in the table does the same.
 **Errors**: `WIDGET_NOT_FOUND`, `ROW_NOT_FOUND`.
 
 ---
@@ -616,6 +665,16 @@ A thrown error returns `{ error: string }`.
 | `select`  | `z.enum(options)`                               | `{"type":"string","enum":[...]}` |
 | `boolean` | `z.boolean()`                                   | `{"type":"boolean"}` |
 | `url`     | `z.string().url()`                              | `{"type":"string","format":"uri"}` |
+| `time`    | checked by `validateValue`                      | `{"type":"string","pattern":"^([01]\\d\|2[0-3]):[0-5]\\d$"}` |
+| `datetime` | checked by `validateValue`                     | `{"type":"string","format":"date-time"}` |
+| `multi_select` | checked by `validateValue`                 | `{"type":"array","items":{"type":"string","enum":[...]},"uniqueItems":true}` |
+| `color`   | checked by `validateValue`                      | `{"type":"string","pattern":"^#[0-9a-f]{6}$"}` |
+| `reference` | checked by `validateValue`                    | `{"type":"string"}`, or with `multiple`: `{"type":"array","items":{"type":"string"},"uniqueItems":true}` |
+
+For the five newer types, the Zod schema is `z.unknown()` refined with the same `validateValue` that add_rows and the form use.
+The JSON Schema fragment above is attached as metadata, so the published `inputSchema` still shows the exact shape.
+This makes the three paths accept and reject the same values; a generated test checks that.
+The minted tool checks reference ids against the target widget's rows when the handler runs, as add_rows does.
 
 Field `required: false` → `.optional()`. Field `label` + `description` concatenate into the
 property's `description` (e.g. `"Blood sugar (mg/dL). Measured value from the glucometer."`).
@@ -716,6 +775,7 @@ the agent doesn't know the name of.
 | `ROW_NOT_FOUND` | "One or more rowIds do not exist in this widget. Call read_widget_data and copy ids from the current rows." |
 | `NO_FIELDS_BOUND` | "This widget has no field schema yet. Call bind_data first, then add_rows." |
 | `FIELD_NOT_FOUND` | "Config names a field key that is not in this widget schema. Call describe_current_state, then retry with a listed key." |
+| `FIELD_IN_USE` | "Another widget or view node uses this. Update or remove the dependents listed in details first, or use renamedFrom to rename a field." |
 | `NAME_TAKEN` | "A tool with this name already exists. Pick a more specific name, or call remove_minted_tool first if you own it." |
 | `RESERVED_NAME` | "This name is reserved by the app. Choose a different verb_noun name that is not a static tool." |
 | `NO_CHANGES` | "You passed no fields to change. Include at least one property to update." |

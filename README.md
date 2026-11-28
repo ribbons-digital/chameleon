@@ -48,15 +48,15 @@ The contract lives in [docs/01-tool-spec.md](docs/01-tool-spec.md). These 15 sta
 |---|---|
 | `describe_current_state` | Returns the board snapshot, unfinished work, the human's edits since the last call, and `stateVersion`. Call this first. |
 | `add_widget` | Adds a table, kanban, checklist, chart, note, or form. |
-| `bind_data` | Sets the field schema on a data widget. |
+| `bind_data` | Sets the field schema on a data widget. Renames a field with `renamedFrom`, and refuses a change that breaks another widget (`FIELD_IN_USE`). |
 | `add_rows` | Appends up to 50 validated rows. |
 | `create_form_tool` | Mints a persistent tool from a form. Required after you add a form for repeated entries. |
 | `update_widget` | Changes title, config, or position. |
 | `read_widget_data` | Pages through one widget's rows. |
 | `get_activity_log` | Returns human and agent commands. |
-| `remove_widget` | Deletes a widget and any minted tool it owns. |
+| `remove_widget` | Deletes a widget and any minted tool it owns. Refuses while another widget reads it. |
 | `update_rows` | Patches rows by id. |
-| `delete_rows` | Deletes rows by id. |
+| `delete_rows` | Deletes rows by id, and clears references to them. |
 | `set_layout` | Moves or resizes widgets on the 12-column grid. |
 | `set_theme` | Sets theme, mode, density, or board title. |
 | `remove_minted_tool` | Unregisters a minted tool. Static tools cannot be removed. |
@@ -106,7 +106,11 @@ flowchart LR
   registry --> modelContext["document.modelContext"]
 ```
 
-Human drags and agent tool calls share one Immer `produceWithPatches` gate. That gate writes the command log, inverse-patch undo, and `stateVersion`. Persist version is 3. Do not bump it unless the document shape changes.
+Human drags and agent tool calls share one Immer `produceWithPatches` gate. That gate writes the command log, inverse-patch undo, and `stateVersion`.
+
+The saved format is version 4. Version 3 boards convert on load with no change to their content. Do not bump the version unless the document shape changes. If a saved board cannot be opened, the app copies it to `chameleon-board-v1-backup`, starts on an empty board, and shows a banner. See [docs/02-widget-grammar.md](docs/02-widget-grammar.md) section 6.
+
+Fields can be text, number, date, select, boolean, url, time, datetime, multi_select, color, or reference. A reference field links to rows of the same widget or another widget.
 
 ## Demo video
 
