@@ -30,6 +30,7 @@ import {
   WEBMCP_ENABLE_HINT,
 } from './webmcp/modelContext'
 import { ALWAYS_REGISTERED_TOOL_COUNT } from './webmcp/staticToolNames'
+import { ViewToastRegion } from './uisdk/viewOverlays'
 
 const THEMES: Record<ThemeName, DefinedTheme> = {
   neutral: neutralTheme,
@@ -166,6 +167,7 @@ function App() {
           setResetOpen(false)
         }}
       />
+      <ViewToastRegion />
     </Theme>
   )
 }

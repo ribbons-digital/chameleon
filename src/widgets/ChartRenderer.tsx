@@ -17,7 +17,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { ChartConfig } from '../model/types'
-import type { ChartDatum } from './chartData'
+import { readableLabel, type ChartDatum } from './chartData'
 
 /*
  * A chart waits this long after its box changes size before it draws again.
@@ -26,16 +26,34 @@ import type { ChartDatum } from './chartData'
  */
 const RESIZE_WAIT_MS = 50
 
+/**
+ * The chart's least height. On a phone a widget grows to fit its content,
+ * so its box has no set height and "100%" alone would draw nothing.
+ */
+const CHART_MIN_HEIGHT = 'calc(var(--spacing-10) * 4)'
+
+/** The longest x-axis label, in characters. The tooltip and the chart points list (for screen readers and agents) give each value in full. */
+const LABEL_CHARS = 12
+
+function shortLabel(value: unknown): string {
+  const text = readableLabel(value)
+  if (text !== String(value ?? '')) return text
+  return text.length > LABEL_CHARS ? `${text.slice(0, LABEL_CHARS - 1)}…` : text
+}
+
 type ChartRendererProps = {
   chartType: ChartConfig['chartType']
   data: ChartDatum[]
   yFields: string[]
+  /** Field labels by key, for the legend and tooltip. A key with no label shows as it is. */
+  labels?: Record<string, string>
 }
 
 export default function ChartRenderer({
   chartType,
   data,
   yFields,
+  labels,
 }: ChartRendererProps) {
   const { token } = useTheme()
   const colors = [
@@ -46,6 +64,16 @@ export default function ChartRenderer({
   ]
   const axisColor = token('--color-text-secondary')
   const gridColor = token('--color-border')
+  // Recharts skips a label that would touch its neighbour, so on a phone
+  // the axis shows every other label instead of a row of overlapping text.
+  // The first and last labels always show; tap a mark to read its full label.
+  const xAxis = {
+    dataKey: '__label',
+    stroke: axisColor,
+    tickFormatter: shortLabel,
+    interval: 'preserveStartEnd' as const,
+    minTickGap: parseFloat(token('--spacing-3')) || 0,
+  }
   const tooltipStyle = {
     backgroundColor: token('--color-background-popover'),
     borderColor: token('--color-border'),
@@ -56,7 +84,7 @@ export default function ChartRenderer({
   if (chartType === 'pie') {
     const dataKey = yFields[0]
     return (
-      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
+      <ResponsiveContainer width="100%" height="100%" minHeight={CHART_MIN_HEIGHT} debounce={RESIZE_WAIT_MS}>
         <PieChart>
           <Pie
             data={data}
@@ -71,7 +99,7 @@ export default function ChartRenderer({
               />
             ))}
           </Pie>
-          <Tooltip contentStyle={tooltipStyle} />
+          <Tooltip contentStyle={tooltipStyle} labelFormatter={readableLabel} />
           <Legend />
         </PieChart>
       </ResponsiveContainer>
@@ -80,16 +108,17 @@ export default function ChartRenderer({
 
   if (chartType === 'line') {
     return (
-      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
+      <ResponsiveContainer width="100%" height="100%" minHeight={CHART_MIN_HEIGHT} debounce={RESIZE_WAIT_MS}>
         <LineChart data={data}>
           <CartesianGrid stroke={gridColor} />
-          <XAxis dataKey="__label" stroke={axisColor} />
+          <XAxis {...xAxis} />
           <YAxis stroke={axisColor} />
-          <Tooltip contentStyle={tooltipStyle} />
+          <Tooltip contentStyle={tooltipStyle} labelFormatter={readableLabel} />
           <Legend />
           {yFields.map((key, index) => (
             <Line
               key={key}
+              name={labels?.[key] ?? key}
               type="monotone"
               dataKey={key}
               stroke={colors[index % colors.length]}
@@ -102,16 +131,17 @@ export default function ChartRenderer({
 
   if (chartType === 'area') {
     return (
-      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
+      <ResponsiveContainer width="100%" height="100%" minHeight={CHART_MIN_HEIGHT} debounce={RESIZE_WAIT_MS}>
         <AreaChart data={data}>
           <CartesianGrid stroke={gridColor} />
-          <XAxis dataKey="__label" stroke={axisColor} />
+          <XAxis {...xAxis} />
           <YAxis stroke={axisColor} />
-          <Tooltip contentStyle={tooltipStyle} />
+          <Tooltip contentStyle={tooltipStyle} labelFormatter={readableLabel} />
           <Legend />
           {yFields.map((key, index) => (
             <Area
               key={key}
+              name={labels?.[key] ?? key}
               type="monotone"
               dataKey={key}
               stroke={colors[index % colors.length]}
@@ -124,16 +154,17 @@ export default function ChartRenderer({
   }
 
   return (
-    <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
+    <ResponsiveContainer width="100%" height="100%" minHeight={CHART_MIN_HEIGHT} debounce={RESIZE_WAIT_MS}>
       <BarChart data={data}>
         <CartesianGrid stroke={gridColor} />
-        <XAxis dataKey="__label" stroke={axisColor} />
+        <XAxis {...xAxis} />
         <YAxis stroke={axisColor} />
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} labelFormatter={readableLabel} />
         <Legend />
         {yFields.map((key, index) => (
           <Bar
             key={key}
+            name={labels?.[key] ?? key}
             dataKey={key}
             fill={colors[index % colors.length]}
           />

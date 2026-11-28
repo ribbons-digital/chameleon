@@ -40,7 +40,7 @@ export function BoardGrid() {
     item: LayoutItem | null,
     action: 'move' | 'resize',
   ) => {
-    if (stacked || !item) return
+    if (!item) return
     humanApplyLayout(
       nextLayout.map(({ i, x, y, w, h }) => ({ widgetId: i, x, y, w, h })),
       item.i,
@@ -48,22 +48,14 @@ export function BoardGrid() {
     )
   }
 
-  const layout = stacked
-    ? stackMobileLayout(widgets).map((item) => ({
-        ...item,
-        minW: 1,
-        minH: LIMITS.minWidgetH,
-        maxW: 1,
-        maxH: LIMITS.maxWidgetH,
-      }))
-    : widgets.map((widget) => ({
-        i: widget.id,
-        ...widget.position,
-        minW: LIMITS.minWidgetW,
-        minH: LIMITS.minWidgetH,
-        maxW: LIMITS.maxWidgetW,
-        maxH: LIMITS.maxWidgetH,
-      }))
+  const layout = widgets.map((widget) => ({
+    i: widget.id,
+    ...widget.position,
+    minW: LIMITS.minWidgetW,
+    minH: LIMITS.minWidgetH,
+    maxW: LIMITS.maxWidgetW,
+    maxH: LIMITS.maxWidgetH,
+  }))
 
   const copyPrompt = async (id: string, text: string) => {
     try {
@@ -105,6 +97,20 @@ export function BoardGrid() {
             </VStack>
           }
         />
+      ) : stacked ? (
+        // On a phone, widgets stack in one column at the height of their
+        // content, so the page scrolls and no widget scrolls inside its card.
+        // Grid rows are fixed heights, which cut off a long widget.
+        <VStack gap={4} width="100%">
+          {stackMobileLayout(widgets).map((item) => {
+            const widget = widgets.find((candidate) => candidate.id === item.i)
+            return widget ? (
+              <article key={widget.id}>
+                <WidgetView widget={widget} />
+              </article>
+            ) : null
+          })}
+        </VStack>
       ) : (
         mounted && (
           <GridLayout
@@ -112,7 +118,7 @@ export function BoardGrid() {
             layout={layout}
             compactor={noCompactor}
             gridConfig={{
-              cols: stacked ? 1 : LIMITS.gridCols,
+              cols: LIMITS.gridCols,
               rowHeight: LIMITS.rowHeightPx,
               margin: [16, 16],
             }}
@@ -120,10 +126,10 @@ export function BoardGrid() {
               handle: '.widget-drag-handle',
               cancel:
                 '.react-resizable-handle, textarea, input, button, [role="checkbox"], .kanban-card',
-              enabled: !stacked,
+              enabled: true,
             }}
             resizeConfig={{
-              enabled: !stacked,
+              enabled: true,
               handles: ['se'],
             }}
             onDragStop={(nextLayout, _oldItem, newItem) =>

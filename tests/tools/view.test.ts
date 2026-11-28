@@ -239,8 +239,13 @@ describe('describe_catalog', () => {
         'row_menu', 'confirm', 'pagination',
       ]),
     )
-    expect(kinds).not.toContain('schedule')
-    expect(kinds).not.toContain('mention_text')
+    // Stage 5: the last node kinds.
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        'schedule', 'lanes', 'gantt', 'canvas', 'mention_text', 'dialog', 'drawer', 'popover', 'hover_card',
+        'tooltip', 'command', 'toast', 'swipe_actions',
+      ]),
+    )
     expect(String(result.operate)).toMatch(/snapshot or query/)
     expect(String(result.operate)).toMatch(/do not guess/)
   })

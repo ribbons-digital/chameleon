@@ -3,6 +3,7 @@ import { parseRowValues, validateValue } from '../model/fields'
 import { KANBAN_UNGROUPED, placeRowInColumn } from '../model/kanbanOrder'
 import { clearReferences, referenceContext, rowLabel } from '../model/references'
 import { autoPlace } from '../model/layout'
+import { treeLoopMessage, treeParentKeys } from '../model/treeLoops'
 import { moveTreeRow } from '../model/viewData'
 import { LIMITS } from '../model/limits'
 import type {
@@ -33,6 +34,14 @@ const now = () => new Date().toISOString()
 
 function widgetById(widgetId: string): Widget | undefined {
   return useBoardStore.getState().document.widgets.find((widget) => widget.id === widgetId)
+}
+
+/** Why these new values would put a tree row under itself or its own descendant. */
+function loopIn(widget: Widget, changes: Array<{ rowId: string; key: string; value: unknown }>): string | undefined {
+  if (!widget.dataset) return undefined
+  const keys = treeParentKeys(useBoardStore.getState().document.widgets, widget.id)
+  if (keys.size === 0) return undefined
+  return treeLoopMessage(widget.dataset.rows, widget.dataset.fields, keys, changes)
 }
 
 function stamp(widget: Widget, actor: Actor, timestamp: string) {
@@ -341,6 +350,8 @@ export function updateCellAs(
     referenceContext(useBoardStore.getState().document.widgets, widgetId),
   )
   if (!result.ok) return { ok: false, message: result.message }
+  const loop = loopIn(widget, [{ rowId, key: field.key, value: result.value }])
+  if (loop) return { ok: false, message: loop }
   const timestamp = now()
   mutate(
     {
@@ -389,6 +400,8 @@ export function updateCellsAs(
     checked.push({ rowId: change.rowId, key: change.field.key, value: result.value })
   }
   if (checked.length === 0) return { ok: true }
+  const loop = loopIn(widget, checked)
+  if (loop) return { ok: false, message: loop }
   const timestamp = now()
   mutate(
     { actor, action: 'update_rows', summary, viaAct: actor === 'agent' },
@@ -468,8 +481,9 @@ export function moveKanbanCardAs(
   summary: string,
 ): { ok: true; changed: boolean } | { ok: false; message: string } {
   const widget = widgetById(widgetId)
-  if (!widget || widget.type !== 'kanban' || !widget.dataset) {
-    return { ok: false, message: 'This widget is not a kanban.' }
+  // A kanban widget, or a lanes node of a composed view.
+  if (!widget || (widget.type !== 'kanban' && widget.type !== 'view') || !widget.dataset) {
+    return { ok: false, message: 'These cards are no longer on the board.' }
   }
   if (column !== KANBAN_UNGROUPED) {
     const result = validateValue(groupField, column)
@@ -494,7 +508,7 @@ export function moveKanbanCardAs(
     },
     (draft) => {
       const target = draft.widgets.find((candidate) => candidate.id === widgetId)
-      if (!target || target.type !== 'kanban' || !target.dataset) return
+      if (!target || (target.type !== 'kanban' && target.type !== 'view') || !target.dataset) return
       const next = placeRowInColumn(
         target.dataset.rows,
         rowId,
@@ -542,6 +556,11 @@ export function moveTreeRowAs(
     )
     if (!result.ok) return { ok: false, message: result.message }
   }
+  // Checked for every tree, even when no tree node binds this field yet.
+  const loop = treeLoopMessage(widget.dataset.rows, widget.dataset.fields, new Set([parentField.key]), [
+    { rowId, key: parentField.key, value: parentId ?? undefined },
+  ])
+  if (loop) return { ok: false, message: loop }
   const before = widget.dataset.rows
   const next = moveTreeRow(before, rowId, parentField.key, parentId, index)
   const same =

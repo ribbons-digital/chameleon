@@ -71,13 +71,17 @@ export function FieldFrame({
   labelId: string
   children: ReactNode
 }) {
+  // The controls are named by `labelId`, which holds only the label text.
+  // Astryx adds the visible "Required" mark inside its label element, and a
+  // name read from that element would end with "Required".
+  const name = <span id={labelId}>{look.label}</span>
   return (
     <Field
-      label={look.label}
+      label={name as unknown as string}
       isLabelHidden={look.isLabelHidden}
       description={look.description}
       inputID={inputId}
-      labelID={labelId}
+      labelID={`${labelId}-label`}
       isRequired={look.isRequired}
       isOptional={look.isOptional}
       isDisabled={look.isDisabled}

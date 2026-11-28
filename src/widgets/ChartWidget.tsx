@@ -71,6 +71,7 @@ export function ChartWidgetView({
           chartType={widget.config.chartType}
           data={data}
           yFields={widget.config.yFields}
+          labels={Object.fromEntries(dataset.fields.map((field) => [field.key, field.label]))}
         />
       </Suspense>
       <ChartPoints

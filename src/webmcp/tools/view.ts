@@ -142,7 +142,7 @@ function readsOf(tree: ViewNode, widgets: readonly Widget[]) {
 export const composeView = makeTool({
   name: 'compose_view',
   description:
-    'Creates a composed view: a widget built from catalog nodes, for anything the six built-in types do not cover, such as a calendar, a project tree, a dashboard of stats and charts, a multi-step form (steps), or a tabbed layout. Call describe_catalog first for node kinds and their props. Pass fields for the view\'s own data, and a tree. Data nodes (list, grid_table, tree, calendar, timeline, chart, stat, meter, avatar) show the view\'s rows; with source they read another widget\'s rows, read-only. Inputs write a draft; a submit node turns the draft into one row of this view. Returns the widget id, every node id by path, and an outline. Add rows with add_rows. To give yourself a tool that adds rows like a submit does, call create_form_tool on the view next.',
+    'Creates a composed view: a widget built from catalog nodes, for anything the six built-in types do not cover, such as a calendar, a schedule, a project tree or gantt, lanes, a canvas of linked boxes, a dashboard of stats and charts, a multi-step form (steps), or a tabbed layout. Call describe_catalog first for node kinds and their props. Pass fields for the view\'s own data, and a tree. Data nodes (list, grid_table, tree, calendar, timeline, schedule, gantt, lanes, canvas, chart, stat, meter, avatar) show the view\'s rows; with source they read another widget\'s rows, read-only. Inputs write a draft; a submit node turns the draft into one row of this view, and a dialog or drawer holds its own draft to add or edit a row. Returns the widget id, every node id by path, and an outline. Add rows with add_rows. To give yourself a tool that adds rows like a submit does, call create_form_tool on the view next.',
   input: ComposeViewInput,
   handler: (input) => {
     const document = useBoardStore.getState().document
@@ -502,17 +502,23 @@ export const describeCatalog = makeTool({
       rules: [
         `A view has at most ${LIMITS.nodesPerView} nodes and ${LIMITS.viewDepth} levels.`,
         'An input binds one of the view\'s own fields with props.field; its kind must fit the field type.',
-        'Inputs write a draft. The draft belongs to the nearest steps node above the input, or to the view. Each draft needs exactly one submit, and the submit of a steps node goes in its last step.',
-        'Every required field needs an input in each draft that has a submit.',
+        'Inputs write a draft. The draft belongs to the nearest steps, dialog, or drawer above the input, or to the view. Each draft needs exactly one submit, and the submit of a steps node goes in its last step.',
+        'Every required field needs an input in each draft that adds a row. An edit_row dialog or drawer saves only the fields it shows.',
+        'mention_text binds a text field, and mentionsField names a reference field with multiple: true. Typing @ suggests rows; the rows the text mentions go into mentionsField.',
         'tabs, accordion, and steps take one label per child, in order.',
         "Data nodes show the view's own rows. With source set to another widget's id they show that widget's rows, read-only, and their field keys name that widget's fields. Add the view's own rows with add_rows.",
         'filter keeps only the rows that pass every test. Date tests (today, this_week, this_month, upcoming, past) use the viewer\'s today, so a dashboard stays current.',
-        'row_menu goes inside a list, grid_table, or tree; pagination inside a list or grid_table. A node takes one of each at most.',
-        'Deletes from a row_menu, and a submit inside confirm, need a person: act refuses them. Use delete_rows, add_rows, or a minted tool instead; undo reverses those.',
-        'tree drag-to-nest and calendar moves write one update_rows each, which undo reverses.',
+        'row_menu, popover, hover_card, and an edit_row or view_row dialog or drawer go inside a list, grid_table, or tree; pagination inside a list or grid_table; swipe_actions inside a list. A node takes one of each at most, and one dialog or drawer per mode.',
+        'A new_row dialog or drawer goes outside any list; a button opens it. A dialog or drawer cannot hold another one or sit inside steps. Leave its children out to get one input per field and a Save button.',
+        'On a list, grid_table, or tree with source, row_menu, swipe_actions, and edit_row windows are refused: those rows are read-only here. popover, hover_card, and view_row read the source rows.',
+        'A toast goes in the same steps, dialog, or drawer as the submit it follows, or outside them for the view\'s own submit. One toast per draft.',
+        'Deletes from a row_menu or swipe_actions, and a submit inside confirm, need a person: act refuses them. Use delete_rows, add_rows, or a minted tool instead; undo reverses those.',
+        'Each drag, resize, line, swipe edit, or edit window save writes one update_rows, which undo reverses. A tree refuses a move that puts a row under its own descendant.',
         "A tree's parentField holds a row id of the same rows. Add the top rows with add_rows first; it returns their ids for the parentField of the rows under them.",
-        'In act: a tree takes setChecked(row, true or false) and moveRow(row, parent, position), and names a nested row as "Task (in Room)"; a calendar takes moveEvent(row, "yyyy-mm-dd") and setMonth("yyyy-mm"); a grid_table takes setCell(row, column, value); a row menu takes press with "Duplicate"; pagination takes setPage(page).',
-        'Open tabs, open sections, the current step, split sizes, the calendar month, the list search and page, and draft input are screen state: never saved, logged, or undone.',
+        'A schedule needs datetime start and end fields; a gantt takes date or datetime fields of one type; lanes group by a select field; a canvas places boxes by two number fields.',
+        'In act: a tree takes setChecked(row, true or false) and moveRow(row, parent, position), and names a nested row as "Task (in Room)"; a calendar takes moveEvent(row, "yyyy-mm-dd") and setMonth("yyyy-mm"); a schedule takes moveEvent(row, "HH:mm", day or track), setEnd(row, "HH:mm"), and showDate("yyyy-mm-dd"); lanes take moveCard(card, lane, position from 1); a canvas takes moveNode(box, x, y), connectNodes(a, b), disconnect(a, b), and fit(); a list with swipe_actions takes showActions(row) and hideActions(); a command takes setQuery(text), then run(row name); a mention_text takes setValue(text), and "@" with a row\'s name in the text mentions that row; a grid_table takes setCell(row, column, value); a row menu takes press with the item as its argument, such as press("Edit") or press("Duplicate"); pagination takes setPage(page).',
+        'In act, press("Edit") on a row menu, or Edit on a swiped row, opens the row\'s window; fill its inputs and press its Save in the same act call. The edit is one change and one undo step.',
+        'Open tabs, open sections, the current step, open windows, split sizes, the calendar month, the schedule day or week, the canvas zoom, the list search and page, and draft input are screen state: never saved, logged, or undone.',
       ],
       operate: ACT_NOTE,
     })

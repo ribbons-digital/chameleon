@@ -149,6 +149,7 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
           description="Add a row, or ask the agent to fill this table."
         />
       ) : (
+        <VStack xstyle={widgetStyles.gridScroll}>
         <DataGrid
           rows={gridRows}
           columns={columns}
@@ -194,6 +195,7 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
             />
           )}
         />
+        </VStack>
       )}
       <AgentButton
         label="Add row"

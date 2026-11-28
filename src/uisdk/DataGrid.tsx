@@ -427,7 +427,7 @@ export function DataGrid({
           </thead>
           <tbody>
             {rows.map((row, r) => (
-              <tr key={row.key} role="row">
+              <tr key={row.key} role="row" data-row-key={row.key}>
                 {rowStart ? (
                   <td role="gridcell" style={{ ...BODY, ...pad, ...NARROW }}>
                     {rowStart(r)}

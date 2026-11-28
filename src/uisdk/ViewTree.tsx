@@ -322,6 +322,7 @@ function Row({
     { value: item.key, level: depth + 1 },
     {
       'aria-label': item.title,
+      ...{ 'data-row-key': item.key },
       'aria-checked': checkable ? (item.checked ? 'true' : 'false') : undefined,
       style: (state: { moving: boolean; dragging: boolean }) => ({
         ...ROW,

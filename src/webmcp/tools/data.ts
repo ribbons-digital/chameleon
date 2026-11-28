@@ -8,6 +8,7 @@ import {
   clearReferences,
   referenceContext,
 } from '../../model/references'
+import { treeLoopMessage, treeParentKeys } from '../../model/treeLoops'
 import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, ViewConfig, ViewNode, Widget } from '../../model/types'
 import { brokenViewNodes, readsSource, renameTreeFields } from '../../model/view'
 import { renameConfigKeys, validateConfig } from '../../model/widgets'
@@ -414,6 +415,19 @@ export const updateRows = makeTool({
     }
     if (issues.length > 0) {
       return err('INVALID_ROWS', 'One or more rows failed field validation.', issues)
+    }
+    const parentKeys = treeParentKeys(useBoardStore.getState().document.widgets, widget.id)
+    const loop = treeLoopMessage(
+      dataset.dataset.rows,
+      dataset.dataset.fields,
+      parentKeys,
+      prepared.flatMap((patch) => [
+        ...Object.entries(patch.set).map(([key, value]) => ({ rowId: patch.rowId, key, value })),
+        ...patch.clear.map((key) => ({ rowId: patch.rowId, key, value: undefined })),
+      ]),
+    )
+    if (loop) {
+      return err('INVALID_ROWS', loop)
     }
 
     const timestamp = new Date().toISOString()

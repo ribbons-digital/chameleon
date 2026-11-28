@@ -78,7 +78,7 @@ const TAB: CSSProperties = {
   flexShrink: 0,
   minHeight: 'var(--size-element-md)',
   paddingInline: 'var(--spacing-3)',
-  borderBottomWidth: 'var(--border-width-thick, var(--border-width))',
+  borderBottomWidth: 'calc(var(--border-width) * 2)',
   borderBottomStyle: 'solid',
   whiteSpace: 'nowrap',
 }
@@ -102,7 +102,7 @@ export function ViewAccordion({
               {(state: { open?: boolean }) => (
                 <>
                   <span>{labels[index]}</span>
-                  <span aria-hidden="true" style={{ rotate: state.open ? '90deg' : '0deg' }}>
+                  <span aria-hidden="true" style={{ ...CHEVRON, rotate: state.open ? '90deg' : '0deg' }}>
                     ›
                   </span>
                 </>
@@ -131,6 +131,16 @@ const ACCORDION_TRIGGER: CSSProperties = {
   paddingBlock: 'var(--spacing-2)',
   fontWeight: 'var(--font-weight-semibold)',
   color: 'var(--color-text-primary)',
+}
+// A square box, so the turned chevron stays inside the row.
+const CHEVRON: CSSProperties = {
+  display: 'inline-flex',
+  flexShrink: 0,
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 'var(--spacing-4)',
+  height: 'var(--spacing-4)',
+  lineHeight: 1,
 }
 const ACCORDION_PANEL: CSSProperties = { paddingBlockEnd: 'var(--spacing-3)' }
 

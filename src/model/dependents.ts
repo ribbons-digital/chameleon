@@ -41,7 +41,7 @@ function readersOf(reader: Widget, sourceId: string): Reader[] {
   const readers: Reader[] = uses.length > 0 ? [{ widget: reader, uses }] : []
   if (reader.type === 'view') {
     for (const entry of walkTree(reader.config.tree)) {
-      if (entry.node.props.source !== sourceId) continue
+      if (entry.source !== sourceId) continue
       const nodeUseList = nodeUses(entry.node).map((use) => ({ key: use.key, types: use.types }))
       readers.push({
         widget: reader,

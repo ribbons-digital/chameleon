@@ -27,6 +27,13 @@ export const widgetStyles = stylex.create({
     width: '100%',
     maxWidth: '100%',
   },
+  // A grid keeps readable columns; on a narrow screen only the grid scrolls
+  // sideways, not the rest of the widget.
+  gridScroll: {
+    width: '100%',
+    maxWidth: '100%',
+    overflowX: 'auto',
+  },
   noteEditor: {
     width: '100%',
   },
@@ -50,8 +57,8 @@ export const widgetStyles = stylex.create({
     minWidth: 'var(--spacing-12)',
     minHeight: '0',
     padding: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-background-secondary)',
-    borderRadius: 'var(--radius-md)',
+    backgroundColor: 'var(--color-background-muted)',
+    borderRadius: 'var(--radius-container)',
   },
   kanbanCard: {
     width: '100%',

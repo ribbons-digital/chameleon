@@ -16,7 +16,7 @@ import { datasetOf, SYSTEM_FIELDS } from './viewData'
  * such as `tree.children[2].props.field`.
  */
 
-export const CATALOG_VERSION = 2
+export const CATALOG_VERSION = 3
 
 export type NodeGroup = 'layout' | 'data' | 'inputs' | 'actions'
 
@@ -174,6 +174,15 @@ export const AGGREGATES = ['count', 'sum', 'avg', 'min', 'max'] as const
 /** Kinds that hold the rows a row_menu or pagination acts on. */
 const ROW_HOLDERS = ['list', 'grid_table', 'tree'] as const
 
+/** Kinds that sit in a row holder and act on, or show, each row. */
+const ROW_PARTS = ['row_menu', 'dialog', 'drawer', 'popover', 'hover_card'] as const
+
+/** Kinds with their own draft: a submit inside saves only their inputs. */
+export const DRAFT_KINDS: ReadonlySet<string> = new Set(['steps', 'dialog', 'drawer'])
+
+/** Dialog and drawer: windows with their own draft. */
+const OVERLAY_KINDS: ReadonlySet<string> = new Set(['dialog', 'drawer'])
+
 const DATA_KINDS: readonly KindSpec[] = [
   {
     kind: 'text',
@@ -230,7 +239,7 @@ const DATA_KINDS: readonly KindSpec[] = [
     kind: 'list',
     group: 'data',
     purpose:
-      'Rows as a list: a title and up to 4 details each, with an optional search box. Children: row_menu for actions on each row, pagination to show rows a page at a time.',
+      'Rows as a list: a title and up to 4 details each, with an optional search box. Children: row_menu for actions on each row, pagination to show rows a page at a time, dialog or drawer to edit or view a row, popover, hover_card, and swipe_actions.',
     props: z
       .object({
         title: titleProp,
@@ -243,7 +252,7 @@ const DATA_KINDS: readonly KindSpec[] = [
         filter: filterProp,
       })
       .strict(),
-    children: { min: 0, max: 2, kinds: ['row_menu', 'pagination'] },
+    children: { min: 0, max: 7, kinds: [...ROW_PARTS, 'pagination', 'swipe_actions'] },
     bindings: [
       { path: ['titleField'], system: true },
       { path: ['detailFields'], many: true, system: true },
@@ -266,7 +275,7 @@ const DATA_KINDS: readonly KindSpec[] = [
     kind: 'grid_table',
     group: 'data',
     purpose:
-      'Rows as a table whose cells people and agents edit like a spreadsheet, with copy and paste. Children: row_menu, pagination.',
+      'Rows as a table whose cells people and agents edit like a spreadsheet, with copy and paste. Children: row_menu, pagination, dialog or drawer to edit or view a row, popover, hover_card.',
     props: z
       .object({
         title: titleProp,
@@ -277,7 +286,7 @@ const DATA_KINDS: readonly KindSpec[] = [
         filter: filterProp,
       })
       .strict(),
-    children: { min: 0, max: 2, kinds: ['row_menu', 'pagination'] },
+    children: { min: 0, max: 6, kinds: [...ROW_PARTS, 'pagination'] },
     bindings: [
       { path: ['columns'], many: true },
       { path: ['sort', 'field'], system: true },
@@ -289,7 +298,7 @@ const DATA_KINDS: readonly KindSpec[] = [
     kind: 'tree',
     group: 'data',
     purpose:
-      'Rows nested under other rows, such as tasks under rooms. parentField is a reference field to the same rows (target "self"); a row without a parent is at the top. People drag a row onto another to nest it, or use Enter and the arrow keys. With checkField, each row has a checkbox. Child: row_menu.',
+      'Rows nested under other rows, such as tasks under rooms. parentField is a reference field to the same rows (target "self"); a row without a parent is at the top. People drag a row onto another to nest it, or use Enter and the arrow keys. With checkField, each row has a checkbox. Children: row_menu, dialog or drawer to edit or view a row, popover, hover_card.',
     props: z
       .object({
         title: titleProp,
@@ -300,7 +309,7 @@ const DATA_KINDS: readonly KindSpec[] = [
         source: sourceProp,
       })
       .strict(),
-    children: { min: 0, max: 1, kinds: ['row_menu'] },
+    children: { min: 0, max: 5, kinds: ROW_PARTS },
     bindings: [
       { path: ['titleField'] },
       { path: ['parentField'], types: ['reference'], writes: true },
@@ -367,6 +376,119 @@ const DATA_KINDS: readonly KindSpec[] = [
     },
   },
   {
+    kind: 'schedule',
+    group: 'data',
+    purpose:
+      'Rows as blocks of time on a day or a week, such as bookings or shifts. Each row runs from startField to endField. A week shows one line per day; a day with trackField shows one line per choice, such as rooms. People drag a block to move it, drag its edge to change its length, or focus it and use the arrow keys: Left and Right move it, Shift with them changes its end, Up and Down move it to another day or track. The day or week shown is not saved.',
+    props: z
+      .object({
+        title: titleProp,
+        titleField: bindKey('shown on each block'),
+        startField: bindKey('that holds each start (a datetime field)'),
+        endField: bindKey('that holds each end (a datetime field)'),
+        trackField: bindKey('whose choices are the lines of a day, such as rooms (a select field). Used when range is day').optional(),
+        range: z.enum(['day', 'week']).default('week').describe('week: Monday to Sunday, one line per day. day: one day.'),
+        dayStart: z.number().int().min(0).max(23).default(8).describe('The first hour shown, 0 to 23.'),
+        dayEnd: z.number().int().min(1).max(24).default(18).describe('The hour the line ends, 1 to 24. More than dayStart.'),
+        step: z
+          .union([z.literal(15), z.literal(30), z.literal(60)])
+          .default(30)
+          .describe('Minutes a block snaps to: 15, 30, or 60.'),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['titleField'], system: true },
+      { path: ['startField'], types: ['datetime'], writes: true },
+      { path: ['endField'], types: ['datetime'], writes: true },
+      { path: ['trackField'], types: ['select'], writes: true },
+    ],
+    sourced: true,
+    example: {
+      kind: 'schedule',
+      props: { title: 'Room bookings', titleField: 'event', startField: 'starts_at', endField: 'ends_at', trackField: 'room', range: 'day' },
+    },
+  },
+  {
+    kind: 'gantt',
+    group: 'data',
+    purpose:
+      'Rows as bars on one shared date line, such as the tasks of a project, from startField to endField. With parentField (a reference field with target "self"), rows nest under other rows and open and close. Read only: change dates with update_rows, a schedule, or a calendar.',
+    props: z
+      .object({
+        title: titleProp,
+        titleField: bindKey('shown as each bar\'s name'),
+        startField: bindKey('that holds each start (date or datetime)'),
+        endField: bindKey('that holds each end (the same type as startField)'),
+        parentField: bindKey('that holds the parent row (a reference field with target "self")').optional(),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['titleField'], system: true },
+      { path: ['startField'], types: ['date', 'datetime'], system: true },
+      { path: ['endField'], types: ['date', 'datetime'] },
+      { path: ['parentField'], types: ['reference'] },
+    ],
+    sourced: true,
+    example: {
+      kind: 'gantt',
+      props: { title: 'Project plan', titleField: 'task', startField: 'starts_on', endField: 'ends_on' },
+    },
+  },
+  {
+    kind: 'lanes',
+    group: 'data',
+    purpose:
+      'Rows as cards in one lane per choice of a select field, such as tasks by status. People drag a card to another lane, or pick it up with Space or Enter, move it with the arrow keys, and drop it with Space or Enter. Rows with no choice show in a No value lane.',
+    props: z
+      .object({
+        title: titleProp,
+        groupByField: bindKey('whose choices are the lanes (a select field)'),
+        titleField: bindKey('shown as each card\'s title'),
+        detailFields: detailFields(3),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['groupByField'], types: ['select'], writes: true },
+      { path: ['titleField'], system: true },
+      { path: ['detailFields'], many: true, system: true },
+    ],
+    sourced: true,
+    example: { kind: 'lanes', props: { title: 'Tasks by status', groupByField: 'status', titleField: 'task' } },
+  },
+  {
+    kind: 'canvas',
+    group: 'data',
+    purpose:
+      'Rows as boxes on a board that pans and zooms, such as a mind map. xField and yField (number fields) hold each box\'s place. With linksField (a reference field with target "self" and multiple: true), lines join boxes. People drag a box, or focus it and press Alt with an arrow. To join two boxes, they drag from the dot on one box to another, or focus a box, press C, pick a box with the arrows, and press Enter; joining a joined pair takes the line away. A row with no place shows in a free spot until it moves.',
+    props: z
+      .object({
+        title: titleProp,
+        titleField: bindKey('shown in each box'),
+        xField: bindKey('that holds each box\'s left edge (a number field)'),
+        yField: bindKey('that holds each box\'s top edge (a number field)'),
+        linksField: bindKey('that holds the rows a box joins (a reference field with target "self" and multiple: true)').optional(),
+        source: sourceProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['titleField'], system: true },
+      { path: ['xField'], types: ['number'], writes: true },
+      { path: ['yField'], types: ['number'], writes: true },
+      { path: ['linksField'], types: ['reference'], writes: true },
+    ],
+    sourced: true,
+    example: {
+      kind: 'canvas',
+      props: { title: 'Ideas', titleField: 'idea', xField: 'x', yField: 'y', linksField: 'links' },
+    },
+  },
+  {
     kind: 'chart',
     group: 'data',
     purpose:
@@ -419,14 +541,18 @@ const ACTION_KINDS: readonly KindSpec[] = [
     kind: 'row_menu',
     group: 'actions',
     purpose:
-      'A menu on each row of its parent list, grid_table, or tree: duplicate the row, or delete it. Delete always asks the person first, so act cannot press it; use delete_rows instead.',
+      'A menu on each row of its parent list, grid_table, or tree: edit the row, duplicate it, or delete it. Edit opens the row in its parent\'s edit_row dialog or drawer, or in a dialog with one input per field. Delete always asks the person first, so act cannot press it; use delete_rows instead.',
     props: z
       .object({
-        actions: z.array(z.enum(['duplicate', 'delete'])).min(1).max(2).default(['duplicate', 'delete']),
+        actions: z
+          .array(z.enum(['edit', 'duplicate', 'delete']))
+          .min(1)
+          .max(3)
+          .default(['edit', 'duplicate', 'delete']),
       })
       .strict(),
     parents: ROW_HOLDERS,
-    example: { kind: 'row_menu', props: { actions: ['duplicate', 'delete'] } },
+    example: { kind: 'row_menu', props: { actions: ['edit', 'duplicate', 'delete'] } },
   },
   {
     kind: 'confirm',
@@ -455,7 +581,132 @@ const ACTION_KINDS: readonly KindSpec[] = [
     parents: ['list', 'grid_table'],
     example: { kind: 'pagination', props: { pageSize: 10 } },
   },
+  overlaySpec(
+    'dialog',
+    'A window over the page with its own draft. Children are inputs and one submit; leave children out and it gets one input per field and a Save button. Input stays a draft until its submit, and closing it drops the draft.',
+  ),
+  overlaySpec(
+    'drawer',
+    'A panel that slides in from the edge of the screen, with its own draft, like dialog. Children are inputs and one submit; leave children out and it gets one input per field and a Save button.',
+  ),
+  {
+    kind: 'popover',
+    group: 'actions',
+    purpose: 'A button on each row of its parent list, grid_table, or tree that shows the row\'s fields beside it.',
+    props: z
+      .object({
+        label: z.string().min(1).max(30).default('Details').describe('Button text.'),
+        fields: z.array(bindKey('to show')).min(1).max(12).describe('The fields shown, in order.'),
+      })
+      .strict(),
+    parents: ROW_HOLDERS,
+    bindings: [{ path: ['fields'], many: true, system: true }],
+    example: { kind: 'popover', props: { label: 'Details', fields: ['email', 'phone'] } },
+  },
+  {
+    kind: 'hover_card',
+    group: 'actions',
+    purpose:
+      'A link on each row of its parent list, grid_table, or tree, from a url field. Pointing at the link, or focusing it, shows a card with the full address.',
+    props: z
+      .object({
+        urlField: bindKey('that holds the link (a url field)'),
+        label: z.string().min(1).max(30).optional().describe('Link text. Defaults to the site name.'),
+      })
+      .strict(),
+    parents: ROW_HOLDERS,
+    bindings: [{ path: ['urlField'], types: ['url'] }],
+    example: { kind: 'hover_card', props: { urlField: 'website' } },
+  },
+  {
+    kind: 'tooltip',
+    group: 'actions',
+    purpose: 'A small help button that shows a hint when people point at it or focus it.',
+    props: z
+      .object({
+        text: z.string().min(1).max(200).describe('The hint.'),
+        label: z.string().min(1).max(40).default('More information').describe('The button\'s name for screen readers and agents.'),
+      })
+      .strict(),
+    example: { kind: 'tooltip', props: { text: 'We only use your email to send the invoice.' } },
+  },
+  {
+    kind: 'command',
+    group: 'actions',
+    purpose:
+      'A search box that finds rows of this view and of the widgets its nodes read with source. Choosing a row scrolls to it and focuses it.',
+    props: z
+      .object({
+        label: z.string().min(1).max(40).default('Find a row').describe('The search box\'s name.'),
+        placeholder,
+      })
+      .strict(),
+    example: { kind: 'command', props: { label: 'Find a task' } },
+  },
+  {
+    kind: 'toast',
+    group: 'actions',
+    purpose:
+      'A short message that shows after the submit of its draft adds or saves a row, such as "Client added". Put it in the same steps, dialog, or drawer as that submit, or outside them for the view\'s own submit.',
+    props: z.object({ message: z.string().min(1).max(120) }).strict(),
+    example: { kind: 'toast', props: { message: 'Client added' } },
+  },
+  {
+    kind: 'swipe_actions',
+    group: 'actions',
+    purpose:
+      'People swipe a row of its parent list to the left to show Edit and Delete, or focus the row and press Left. Edit opens the list\'s edit_row dialog or drawer, or a dialog with one input per field. Delete asks the person first, so act cannot press it; use delete_rows instead.',
+    props: z
+      .object({
+        actions: z.array(z.enum(['edit', 'delete'])).min(1).max(2).default(['edit', 'delete']),
+      })
+      .strict(),
+    parents: ['list'],
+    example: { kind: 'swipe_actions', props: { actions: ['edit', 'delete'] } },
+  },
 ]
+
+function overlaySpec(kind: 'dialog' | 'drawer', purpose: string): KindSpec {
+  return {
+    kind,
+    group: 'actions',
+    purpose,
+    props: z
+      .object({
+        mode: z
+          .enum(['new_row', 'edit_row', 'view_row'])
+          .default('new_row')
+          .describe(
+            `new_row: a button opens it, and its submit adds a row; put it outside any list. edit_row: put it in a list, grid_table, or tree; Edit on a row opens it with the row's values, and its submit saves that row. view_row: put it in a list, grid_table, or tree; a button on each row shows the row's fields, and it takes no children.`,
+          ),
+        title: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+        triggerLabel: z
+          .string()
+          .min(1)
+          .max(30)
+          .optional()
+          .describe('Text of the button that opens it. Defaults to the title for new_row, and View for view_row.'),
+        fields: z
+          .array(bindKey('to show'))
+          .min(1)
+          .max(12)
+          .optional()
+          .describe('view_row only: the fields shown, in order. Defaults to every field.'),
+      })
+      .strict(),
+    children: { min: 0, max: 30 },
+    bindings: [{ path: ['fields'], many: true, system: true }],
+    example: {
+      kind,
+      props: { mode: 'new_row', title: 'New client', triggerLabel: 'Add client' },
+      children: [
+        { kind: 'text_input', props: { field: 'name' } },
+        { kind: 'submit', props: { label: 'Save' } },
+      ],
+    },
+  }
+}
 
 /** Kinds a toolbar may hold: the ones that join its arrow-key movement. */
 const TOOLBAR_CHILDREN = ['submit', 'toggle', 'separator'] as const
@@ -685,11 +936,24 @@ export const CATALOG: readonly KindSpec[] = [
   inputSpec('time', 'A 24-hour time.', ['time'], { field: 'call_time' }),
   inputSpec('datetime', 'A date and a time.', ['datetime'], { field: 'kickoff_at' }),
   inputSpec('color', 'A hex color from a color picker.', ['color'], { field: 'brand_color' }),
+  inputSpec(
+    'mention_text',
+    'Text where typing @ suggests rows to mention, such as people. The text goes in field. Each row named as @ and its label in the text goes in mentionsField.',
+    ['text'],
+    { field: 'notes', mentionsField: 'people' },
+    {
+      placeholder,
+      mentionsField: z
+        .string()
+        .regex(FIELD_KEY)
+        .describe('The key of a reference field with multiple: true, of this view, that holds the mentioned rows.'),
+    },
+  ),
   {
     kind: 'submit',
     group: 'actions',
     purpose:
-      'A button that turns the draft into one new row of this view, then clears the draft. Inside steps it must be in the last step. One submit per draft: per steps node, and one for inputs outside any steps.',
+      'A button that turns the draft into one new row of this view, then clears the draft. In an edit_row dialog or drawer it saves the row instead. Inside steps it must be in the last step. One submit per draft: per steps node, per dialog or drawer, and one for inputs outside them.',
     props: z
       .object({ label: z.string().min(1).max(30).default('Submit').describe('Button text.') })
       .strict(),
@@ -768,6 +1032,9 @@ export function nodeUses(node: ViewNode): NodeUse[] {
   if (spec.group === 'inputs' && typeof node.props.field === 'string') {
     uses.push({ key: node.props.field, types: spec.binds, path: 'props.field', writes: true })
   }
+  if (node.kind === 'mention_text' && typeof node.props.mentionsField === 'string') {
+    uses.push({ key: node.props.mentionsField, types: ['reference'], path: 'props.mentionsField', writes: true })
+  }
   for (const binding of spec.bindings ?? []) {
     const value = valueAt(node.props, binding.path)
     const at = `props.${binding.path.join('.')}`
@@ -796,6 +1063,7 @@ function renameNodeBindings(node: ViewNode, renames: ReadonlyMap<string, string>
   const rename = (key: unknown) => (typeof key === 'string' ? (renames.get(key) ?? key) : key)
   let props = node.props
   if (spec?.group === 'inputs' && typeof props.field === 'string') props = { ...props, field: rename(props.field) }
+  if (typeof props.mentionsField === 'string') props = { ...props, mentionsField: rename(props.mentionsField) }
   for (const binding of spec?.bindings ?? []) {
     const value = valueAt(props, binding.path)
     if (value === undefined) continue
@@ -991,11 +1259,19 @@ export type NodeEntry = {
   parent?: ViewNode
   index: number
   depth: number
-  /** The draft the node belongs to: the nearest steps node above it, or the root. */
+  /** The draft the node belongs to: the nearest steps, dialog, or drawer node above it, or the root. */
   scopeId: string
   /** The steps node above it and which step it is in, if any. */
   step?: { stepsId: string; index: number }
+  /**
+   * The widget whose rows the node reads with `source`: its own, or for a
+   * part of a list, grid_table, or tree, such as a popover, its holder's.
+   */
+  source?: string
 }
+
+/** Kinds that read the rows of the list, grid_table, or tree they sit in. */
+const HOLDER_READERS: ReadonlySet<string> = new Set(['popover', 'hover_card', 'dialog', 'drawer'])
 
 export function walkTree(tree: ViewNode, path = 'tree'): NodeEntry[] {
   const entries: NodeEntry[] = []
@@ -1007,23 +1283,33 @@ export function walkTree(tree: ViewNode, path = 'tree'): NodeEntry[] {
     depth: number,
     scopeId: string,
     step: NodeEntry['step'],
+    holderSource: string | undefined,
   ) => {
-    entries.push({ node, path: at, parent, index, depth, scopeId, step })
+    const own = typeof node.props.source === 'string' ? node.props.source : undefined
+    const source = own ?? (HOLDER_READERS.has(node.kind) ? holderSource : undefined)
+    entries.push({ node, path: at, parent, index, depth, scopeId, step, ...(source ? { source } : {}) })
+    const holds = (ROW_HOLDERS as readonly string[]).includes(node.kind)
     node.children?.forEach((child, childIndex) => {
       const inSteps = node.kind === 'steps'
+      const inOverlay = OVERLAY_KINDS.has(node.kind)
       visit(
         child,
         `${at}.children[${childIndex}]`,
         node,
         childIndex,
         depth + 1,
-        inSteps ? node.id : scopeId,
-        inSteps ? { stepsId: node.id, index: childIndex } : step,
+        inSteps || inOverlay ? node.id : scopeId,
+        inSteps ? { stepsId: node.id, index: childIndex } : inOverlay ? undefined : step,
+        holds ? own : undefined,
       )
     })
   }
-  visit(tree, path, undefined, 0, 1, tree.id, undefined)
+  visit(tree, path, undefined, 0, 1, tree.id, undefined, undefined)
   return entries
+}
+
+function isRowHolder(node: ViewNode): boolean {
+  return (ROW_HOLDERS as readonly string[]).includes(node.kind)
 }
 
 /** Inputs and the submit of each draft, by scope id. */
@@ -1056,23 +1342,52 @@ export function checkTree(tree: ViewNode, fields: readonly Field[], context?: Tr
     const { node, path } = entry
     const fail = (message: string, at = path, extra: Partial<TreeIssue> = {}) =>
       issues.push({ code: 'INVALID_CONFIG', message, path: at, nodeId: node.id, ...extra })
-    if (isDataKind(node.kind)) {
+    if (isDataKind(node.kind) || (HOLDER_READERS.has(node.kind) && entry.parent !== undefined && isRowHolder(entry.parent))) {
       issues.push(...checkDataNode(entry, fields, context))
     }
-    if ((node.kind === 'list' || node.kind === 'grid_table' || node.kind === 'tree') && node.children) {
+    if (isRowHolder(node) && node.children) {
       const seen = new Set<string>()
       node.children.forEach((child, index) => {
-        if (seen.has(child.kind)) {
-          fail(`A ${node.kind} takes one ${child.kind} at most.`, `${path}.children[${index}]`)
+        const at = `${path}.children[${index}]`
+        const what = OVERLAY_KINDS.has(child.kind) ? `${overlayMode(child)} dialog or drawer` : child.kind
+        if (seen.has(what)) {
+          fail(`A ${node.kind} takes one ${what} at most.`, at)
         }
-        seen.add(child.kind)
-        if (child.kind === 'row_menu' && typeof node.props.source === 'string') {
+        seen.add(what)
+        const changesRows =
+          child.kind === 'row_menu' || child.kind === 'swipe_actions' || (OVERLAY_KINDS.has(child.kind) && overlayMode(child) === 'edit_row')
+        if (changesRows && typeof node.props.source === 'string') {
           fail(
-            `This ${node.kind} reads another widget with source, so it is read-only and cannot have a row_menu. Remove the row_menu, or leave out source to show this view's own rows.`,
-            `${path}.children[${index}]`,
+            `This ${node.kind} reads another widget with source, so it is read-only and cannot have ${child.kind === 'row_menu' || child.kind === 'swipe_actions' ? `a ${child.kind}` : `an edit_row ${child.kind}`}. Remove it, or leave out source to show this view's own rows.`,
+            at,
+          )
+        }
+        if (OVERLAY_KINDS.has(child.kind) && overlayMode(child) === 'new_row') {
+          fail(
+            `A ${child.kind} inside a ${node.kind} works on its rows, so its mode is edit_row or view_row. A new_row ${child.kind} goes outside the ${node.kind}.`,
+            `${at}.props.mode`,
           )
         }
       })
+    }
+    if (OVERLAY_KINDS.has(node.kind)) {
+      const mode = overlayMode(node)
+      const inHolder = entry.parent !== undefined && isRowHolder(entry.parent)
+      if (!inHolder && mode !== 'new_row') {
+        fail(`A ${mode} ${node.kind} works on one row, so it goes directly inside a list, grid_table, or tree.`, `${path}.props.mode`)
+      }
+      if (entries.some((other) => other.node.id !== node.id && OVERLAY_KINDS.has(other.node.kind) && other.path.startsWith(`${path}.`))) {
+        fail(`A ${node.kind} cannot hold another dialog or drawer.`)
+      }
+      if (entry.step || entries.some((other) => other.node.kind === 'steps' && path.startsWith(`${other.path}.`))) {
+        fail(`A ${node.kind} cannot sit inside steps. Put the steps inside the ${node.kind} instead.`)
+      }
+      if (mode === 'view_row' && node.children?.length) {
+        fail(`A view_row ${node.kind} shows the row's fields and takes no children. Use fields to choose them.`, `${path}.children`)
+      }
+      if (mode !== 'view_row' && node.props.fields !== undefined) {
+        fail(`fields is for a view_row ${node.kind} only. Here the inputs choose the fields.`, `${path}.props.fields`)
+      }
     }
     const labels = node.props.labels as string[] | undefined
     if (labels && node.children) {
@@ -1139,15 +1454,37 @@ export function checkTree(tree: ViewNode, fields: readonly Field[], context?: Tr
         { uses: [key] },
       )
     }
+    if (node.kind === 'mention_text') {
+      const mentionsKey = node.props.mentionsField as string
+      const mentions = lookup.get(mentionsKey)
+      if (!mentions) {
+        issues.push({
+          code: 'FIELD_NOT_FOUND',
+          message: `mention_text names mentionsField "${mentionsKey}", which this view does not have. Fields: ${fields.map((candidate) => candidate.key).join(', ') || 'none'}. Add a reference field with multiple: true.`,
+          path: `${path}.props.mentionsField`,
+          nodeId: node.id,
+          uses: [mentionsKey],
+        })
+      } else if (mentions.type !== 'reference' || mentions.multiple !== true) {
+        fail(
+          `mentionsField needs a reference field with multiple: true, but ${fieldName(mentions)} is ${mentions.type === 'reference' ? 'a reference to one row' : mentions.type}.`,
+          `${path}.props.mentionsField`,
+          { uses: [mentionsKey] },
+        )
+      }
+    }
   }
 
-  for (const scope of draftScopes(tree).values()) {
+  const byId = new Map(entries.map((entry) => [entry.node.id, entry.node]))
+  for (const [scopeId, scope] of draftScopes(tree)) {
+    const scopeNode = byId.get(scopeId)
+    const overlay = scopeNode && OVERLAY_KINDS.has(scopeNode.kind) ? scopeNode : undefined
     const inSteps = scope.inputs.concat(scope.submits).some((entry) => entry.step)
     if (scope.submits.length > 1) {
       const extra = scope.submits[1]
       issues.push({
         code: 'INVALID_CONFIG',
-        message: `${inSteps ? 'These steps have' : 'The view, outside any steps, has'} more than one submit. Keep one submit per draft.`,
+        message: `${overlay ? `This ${overlay.kind} has` : inSteps ? 'These steps have' : 'The view, outside any steps, dialogs, and drawers, has'} more than one submit. Keep one submit per draft.`,
         path: extra.path,
         nodeId: extra.node.id,
       })
@@ -1157,8 +1494,9 @@ export function checkTree(tree: ViewNode, fields: readonly Field[], context?: Tr
       for (const input of scope.inputs) {
         issues.push({
           code: 'INVALID_CONFIG',
-          message:
-            input.step
+          message: overlay
+            ? `This input is inside a ${overlay.kind} that has no submit. Add a submit node to the ${overlay.kind}, or leave out its children to get one input per field and a Save button.`
+            : input.step
               ? 'This input is inside steps that have no submit. Add a submit node to the last step.'
               : 'This input has no submit to save it. Add a submit node to the view, outside any steps.',
           path: input.path,
@@ -1167,7 +1505,9 @@ export function checkTree(tree: ViewNode, fields: readonly Field[], context?: Tr
       }
       continue
     }
-    const bound = new Set(scope.inputs.map((input) => input.node.props.field as string))
+    // An edit saves only the fields its inputs change, so required fields need no input.
+    if (overlay && overlayMode(overlay) === 'edit_row') continue
+    const bound = new Set(scope.inputs.flatMap((input) => inputFields(input.node)))
     const missing = fields.filter((field) => field.required && !bound.has(field.key))
     if (missing.length > 0) {
       issues.push({
@@ -1178,6 +1518,27 @@ export function checkTree(tree: ViewNode, fields: readonly Field[], context?: Tr
         uses: missing.map((field) => field.key),
       })
     }
+  }
+
+  // A toast shows after the submit of its draft, so its draft needs one.
+  const scopes = draftScopes(tree)
+  const toastScopes = new Set<string>()
+  for (const entry of entries) {
+    if (entry.node.kind !== 'toast') continue
+    const scopeNode = byId.get(entry.scopeId)
+    const autoSave = scopeNode !== undefined && OVERLAY_KINDS.has(scopeNode.kind) && !scopeNode.children?.some((child) => child.kind !== 'toast')
+    if (!autoSave && !scopes.get(entry.scopeId)?.submits.length) {
+      issues.push({
+        code: 'INVALID_CONFIG',
+        message:
+          'A toast shows after the submit of its draft, but this draft has no submit. Put the toast in the same steps, dialog, or drawer as a submit, or outside them for the view\'s own submit.',
+        path: entry.path,
+        nodeId: entry.node.id,
+      })
+    } else if (toastScopes.has(entry.scopeId)) {
+      issues.push({ code: 'INVALID_CONFIG', message: 'Keep one toast per draft.', path: entry.path, nodeId: entry.node.id })
+    }
+    toastScopes.add(entry.scopeId)
   }
 
   // A steps node whose last step holds no submit.
@@ -1218,7 +1579,7 @@ function checkDataNode(entry: NodeEntry, ownFields: readonly Field[], context?: 
   const issues: TreeIssue[] = []
   const fail = (message: string, at: string, extra: Partial<TreeIssue> = {}) =>
     issues.push({ code: 'INVALID_CONFIG', message, path: at, nodeId: node.id, ...extra })
-  const source = typeof node.props.source === 'string' ? node.props.source : undefined
+  const source = entry.source
   let fields = ownFields
   let where = 'this view'
   let ownerId = context?.viewId
@@ -1310,6 +1671,30 @@ function checkDataNode(entry: NodeEntry, ownFields: readonly Field[], context?: 
       fail(`endField must have the same type as dateField (${start.type}), but ${fieldName(end)} is ${end.type}.`, `${path}.props.endField`)
     }
   }
+  if (node.kind === 'schedule' && !((props.dayEnd as number) > (props.dayStart as number))) {
+    fail('A schedule needs dayEnd later than dayStart.', `${path}.props.dayEnd`)
+  }
+  if (node.kind === 'gantt') {
+    const start = lookup.get(String(props.startField))
+    const end = lookup.get(String(props.endField))
+    if (start && end && start.type !== end.type) {
+      fail(`endField must have the same type as startField (${start.type}), but ${fieldName(end)} is ${end.type}.`, `${path}.props.endField`)
+    }
+  }
+  const selfIssue = (key: unknown, many: boolean, prop: string) => {
+    const field = lookup.get(String(key))
+    if (field?.type !== 'reference') return
+    const self = field.target === 'self' || (ownerId !== undefined && field.target === ownerId)
+    if (!self) {
+      fail(`${prop} must point to rows of the same dataset (target "self"), but ${fieldName(field)} points to another widget.`, `${path}.props.${prop}`, own(field.key))
+    } else if (many && field.multiple !== true) {
+      fail(`${prop} holds several rows, so ${fieldName(field)} needs multiple: true.`, `${path}.props.${prop}`, own(field.key))
+    } else if (!many && field.multiple) {
+      fail(`${prop} holds one parent, but ${fieldName(field)} has multiple: true.`, `${path}.props.${prop}`, own(field.key))
+    }
+  }
+  if (node.kind === 'gantt' && props.parentField !== undefined) selfIssue(props.parentField, false, 'parentField')
+  if (node.kind === 'canvas' && props.linksField !== undefined) selfIssue(props.linksField, true, 'linksField')
   if (Array.isArray(props.filter)) {
     ;(props.filter as Array<{ field: string; is: string; value?: unknown }>).forEach((clause, index) => {
       const at = `${path}.props.filter[${index}]`
@@ -1398,17 +1783,19 @@ export function renameTreeFields(
   renames: ReadonlyMap<string, string>,
   sourceId?: string,
 ): ViewNode {
-  const reads = (tree.props.source as string | undefined) === sourceId
-  return {
-    ...tree,
-    props: reads && renames.size > 0 ? renameNodeBindings(tree, renames) : tree.props,
-    ...(tree.children ? { children: tree.children.map((child) => renameTreeFields(child, renames, sourceId)) } : {}),
-  }
+  if (renames.size === 0) return tree
+  const sources = new Map(walkTree(tree).map((entry) => [entry.node.id, entry.source]))
+  const rename = (node: ViewNode): ViewNode => ({
+    ...node,
+    props: sources.get(node.id) === sourceId ? renameNodeBindings(node, renames) : node.props,
+    ...(node.children ? { children: node.children.map(rename) } : {}),
+  })
+  return rename(tree)
 }
 
 /** Whether any node reads widget `sourceId` with `source`. */
 export function readsSource(tree: ViewNode, sourceId: string): boolean {
-  return walkTree(tree).some((entry) => entry.node.props.source === sourceId)
+  return walkTree(tree).some((entry) => entry.source === sourceId)
 }
 
 /** Field keys of the view's own dataset that its nodes use. */
@@ -1416,7 +1803,7 @@ export function fieldsUsed(tree: ViewNode): string[] {
   return [
     ...new Set(
       walkTree(tree)
-        .filter((entry) => entry.node.props.source === undefined)
+        .filter((entry) => entry.source === undefined)
         .flatMap((entry) => nodeUses(entry.node).map((use) => use.key))
         .filter((key) => !key.startsWith('_')),
     ),
@@ -1428,15 +1815,44 @@ export function sourcesRead(tree: ViewNode): string[] {
   return [
     ...new Set(
       walkTree(tree)
-        .map((entry) => entry.node.props.source)
+        .map((entry) => entry.source)
         .filter((source): source is string => typeof source === 'string'),
     ),
   ]
 }
 
-/** True when the tree has a submit, so a minted tool can add rows like it does. */
+/** The mode of a dialog or drawer node: new_row, edit_row, or view_row. */
+export function overlayMode(node: ViewNode): string {
+  return typeof node.props.mode === 'string' ? node.props.mode : 'new_row'
+}
+
+/** Whether the node is a dialog or drawer that edits or shows one row. */
+export function isRowOverlay(node: ViewNode): boolean {
+  return OVERLAY_KINDS.has(node.kind) && overlayMode(node) !== 'new_row'
+}
+
+/** The field keys an input writes: its field, and for mention_text also mentionsField. */
+export function inputFields(node: ViewNode): string[] {
+  const keys = typeof node.props.field === 'string' ? [node.props.field] : []
+  if (node.kind === 'mention_text' && typeof node.props.mentionsField === 'string') keys.push(node.props.mentionsField)
+  return keys
+}
+
+/**
+ * True when the tree can add a row, so a minted tool can add rows like it
+ * does: a submit outside any edit_row dialog or drawer, or a new_row dialog
+ * or drawer with no children, which gets a Save button.
+ */
 export function hasCreatingSubmit(tree: ViewNode): boolean {
-  return walkTree(tree).some((entry) => entry.node.kind === 'submit')
+  const entries = walkTree(tree)
+  const byId = new Map(entries.map((entry) => [entry.node.id, entry.node]))
+  return entries.some((entry) => {
+    if (entry.node.kind === 'submit') {
+      const scope = byId.get(entry.scopeId)
+      return !scope || !isRowOverlay(scope)
+    }
+    return OVERLAY_KINDS.has(entry.node.kind) && overlayMode(entry.node) === 'new_row' && !entry.node.children?.length
+  })
 }
 
 /**
@@ -1457,6 +1873,7 @@ export function outlineTree(tree: ViewNode, fields: readonly Field[]): string[] 
       parts.push(`field ${key}${field ? ` (“${field.label}”, ${field.type}${field.required ? ', required' : ''})` : ' (missing)'}`)
     }
     if (node.kind === 'submit') parts.push(`“${String(node.props.label)}”`)
+    if (OVERLAY_KINDS.has(node.kind)) parts.push(overlayMode(node))
     if (typeof node.props.label === 'string' && (node.kind === 'stat' || node.kind === 'meter')) {
       parts.push(`“${node.props.label}”`)
     }

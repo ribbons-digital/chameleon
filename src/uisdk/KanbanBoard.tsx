@@ -200,6 +200,7 @@ type Handle = PrimitiveHandle<typeof kanbanBoard>
  * card's content; this component wires the moves.
  */
 export function KanbanBoard({
+  name = 'Cards',
   lists,
   columns,
   cards,
@@ -212,6 +213,8 @@ export function KanbanBoard({
   cardElement,
   error,
 }: {
+  /** The board's name for screen readers and agents. */
+  name?: string
   lists: TransferLists
   columns: BoardColumn[]
   cards: BoardCard[]
@@ -232,7 +235,7 @@ export function KanbanBoard({
     'root',
     {},
     {
-      'aria-label': 'Cards',
+      'aria-label': name,
       style: ROOT,
       children: (state: { error: string | null; lists: TransferLists }) => (
         <>
@@ -319,7 +322,7 @@ function Card({
     handle,
     'card',
     { value: cardKey },
-    { className: 'kanban-card', render: element, children },
+    { className: 'kanban-card', ...{ 'data-row-key': cardKey }, render: element, children },
     'span',
   )
 }
@@ -350,8 +353,8 @@ const COLUMN: CSSProperties = {
   minWidth: COLUMN_MIN_WIDTH,
   minHeight: 0,
   padding: 'var(--spacing-2)',
-  backgroundColor: 'var(--color-background-secondary)',
-  borderRadius: 'var(--radius-md)',
+  backgroundColor: 'var(--color-background-muted)',
+  borderRadius: 'var(--radius-container)',
 }
 
 const CARDS: CSSProperties = {

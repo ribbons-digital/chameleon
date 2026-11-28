@@ -3,7 +3,7 @@ import type {
   ChartWidget,
   DataSet,
 } from '../../src/model/types'
-import { prepareChartData } from '../../src/widgets/chartData'
+import { chartPointsOf, prepareChartData, readableLabel } from '../../src/widgets/chartData'
 
 function chart(
   aggregate: ChartWidget['config']['aggregate'],
@@ -118,5 +118,23 @@ describe('chart empty states tell the true cause (spec 4.3)', () => {
   it('says when no fields are bound', async () => {
     const { chartProblem } = await import('../../src/widgets/chartData')
     expect(chartProblem(chart('none'), { fields: [], rows: [] })?.title).toBe('No fields yet')
+  })
+})
+
+describe('chart labels people read', () => {
+  it('shows a creation time as a local date and time, not raw text', () => {
+    const moment = '2026-11-28T07:36:59.806Z'
+    const label = readableLabel(moment)
+    expect(label).not.toContain('T07')
+    expect(label).toBe(new Date(moment).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))
+    const widget = { ...chart('none'), config: { ...chart('none').config, xField: '_createdAt' } }
+    const rows = { fields: dataset.fields, rows: [{ _id: 'r_reading1', _createdAt: moment, _updatedAt: moment, amount: 112 }] }
+    const [point] = chartPointsOf(prepareChartData(widget, rows), widget, rows)
+    expect(point?.label).toBe(`${label}: Amount 112`)
+  })
+
+  it('leaves plain text and plain dates as they are', () => {
+    expect(readableLabel('Venue and catering')).toBe('Venue and catering')
+    expect(readableLabel('2026-11-28')).toBe('2026-11-28')
   })
 })

@@ -181,7 +181,7 @@ const SLIDER_THUMB: CSSProperties = {
   translate: '-50% -50%',
   borderRadius: 'var(--radius-full)',
   backgroundColor: 'var(--color-background-surface)',
-  borderWidth: 'var(--border-width-thick, var(--border-width))',
+  borderWidth: 'calc(var(--border-width) * 2)',
   borderStyle: 'solid',
   borderColor: 'var(--color-accent)',
   boxShadow: 'var(--shadow-low)',
@@ -235,7 +235,7 @@ export function RatingField({
   )
 }
 
-const RATING: CSSProperties = { display: 'inline-flex', gap: 'var(--spacing-1)', fontSize: 'var(--text-heading-size, 1.5em)' }
+const RATING: CSSProperties = { display: 'inline-flex', gap: 'var(--spacing-1)', fontSize: 'var(--text-heading-3-size)' }
 const STAR: CSSProperties = {
   position: 'relative',
   display: 'inline-flex',
@@ -292,7 +292,7 @@ const SWITCH: CSSProperties = {
   borderRadius: 'var(--radius-full)',
   cursor: 'pointer',
   transitionProperty: 'background-color',
-  transitionDuration: 'var(--duration-fast, 120ms)',
+  transitionDuration: 'var(--duration-fast)',
 }
 const SWITCH_THUMB: CSSProperties = {
   display: 'block',
@@ -302,7 +302,7 @@ const SWITCH_THUMB: CSSProperties = {
   backgroundColor: 'var(--color-background-surface)',
   boxShadow: 'var(--shadow-low)',
   transitionProperty: 'translate',
-  transitionDuration: 'var(--duration-fast, 120ms)',
+  transitionDuration: 'var(--duration-fast)',
 }
 
 /**
@@ -466,7 +466,7 @@ export function ComboboxField({
     <ComboboxContent style={POPUP}>
       <ComboboxList>
         {choices.map((choice) => (
-          <ComboboxItem key={choice.value} value={choice.value} style={popupItem}>
+          <ComboboxItem key={choice.value} value={choice.value} label={choice.label} style={popupItem}>
             {choice.label}
             <ComboboxItemIndicator>
               <Icon icon="check" size="sm" />
@@ -716,7 +716,7 @@ const COLOR_THUMB: CSSProperties = {
   height: 'var(--spacing-4)',
   translate: '-50% -50%',
   borderRadius: 'var(--radius-full)',
-  borderWidth: 'var(--border-width-thick, var(--border-width))',
+  borderWidth: 'calc(var(--border-width) * 2)',
   borderStyle: 'solid',
   borderColor: 'var(--color-background-surface)',
   boxShadow: 'var(--shadow-med)',

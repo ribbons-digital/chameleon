@@ -142,6 +142,23 @@ export function sortChartData(
   )
 }
 
+/** A full date and time, as rows store them, such as 2026-11-28T07:36:59.806Z. */
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
+
+/**
+ * An x value as a person reads it. A date and time, such as a row's
+ * creation time, shows in local time ("Nov 28, 3:36 PM"); other values show
+ * as they are.
+ */
+export function readableLabel(value: unknown): string {
+  const text = String(value ?? '')
+  if (!MOMENT.test(text)) return text
+  const date = new Date(text)
+  return Number.isNaN(date.getTime())
+    ? text
+    : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
 export type ChartPoint = { value: string; label: string }
 
 /**
@@ -161,7 +178,7 @@ export function chartPointsOf(
       .map((key) => `${labelOf(key)} ${datum[key]}`)
     return {
       value: String(index),
-      label: `${datum.__label}: ${values.join(', ') || 'no value'}${widget.config.aggregate === 'none' ? '' : ` (${widget.config.aggregate})`}`,
+      label: `${readableLabel(datum.__label)}: ${values.join(', ') || 'no value'}${widget.config.aggregate === 'none' ? '' : ` (${widget.config.aggregate})`}`,
     }
   })
 }
