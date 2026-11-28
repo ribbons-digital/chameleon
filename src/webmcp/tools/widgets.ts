@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { brokenDependents, findDependents } from '../../model/dependents'
 import { fieldSchema } from '../../model/fields'
 import { createWidgetId } from '../../model/ids'
 import { applyLayout, autoPlace } from '../../model/layout'
 import { LIMITS } from '../../model/limits'
-import type { Field, WidgetConfig } from '../../model/types'
+import { checkReferenceTargets } from '../../model/references'
+import type { Field, Widget, WidgetConfig } from '../../model/types'
 import {
   createWidget,
   defaultConfig,
@@ -122,6 +124,10 @@ export const addWidget = makeTool({
     }
 
     const fields = input.fields as Field[] | undefined
+    const targetIssue = checkReferenceTargets(state.document.widgets, fields ?? [])
+    if (targetIssue) {
+      return err(targetIssue.code, targetIssue.message, targetIssue.details)
+    }
     const validated = validateConfig(
       input.type,
       input.config ?? defaultConfig(input.type),
@@ -180,6 +186,23 @@ export const addWidget = makeTool({
   },
 })
 
+/**
+ * The fields a config is checked against. A chart that reads another widget
+ * names that widget's fields, so it is checked against them; if that widget
+ * is gone, the chart's own fields are used, as before.
+ */
+function configFields(
+  widget: Widget,
+  config: Record<string, unknown>,
+  widgets: readonly Widget[],
+): Field[] | undefined {
+  if (widget.type === 'chart' && typeof config.sourceWidgetId === 'string') {
+    const source = widgets.find((candidate) => candidate.id === config.sourceWidgetId)
+    if (source?.dataset) return source.dataset.fields
+  }
+  return widget.dataset?.fields
+}
+
 export const UpdateWidgetInput = z
   .object({
     widgetId: WidgetId,
@@ -216,13 +239,14 @@ export const updateWidget = makeTool({
       return err('WIDGET_NOT_FOUND', `No widget has id "${input.widgetId}".`)
     }
 
+    const document = useBoardStore.getState().document
     let nextConfig: WidgetConfig | undefined
     if (input.config) {
       const merged = mergeConfig(widget.config, input.config)
       const validated = validateConfig(
         widget.type,
         merged,
-        widget.dataset?.fields,
+        configFields(widget, merged, document.widgets),
       )
       if ('error' in validated) {
         return err(
@@ -232,6 +256,18 @@ export const updateWidget = makeTool({
         )
       }
       nextConfig = validated.config
+      // A config change must not take a field away from a widget that reads this one.
+      // Built-in configs never change a dataset's fields, so today this only guards
+      // future widget kinds whose config defines their fields.
+      const fields = widget.dataset?.fields ?? []
+      const broken = brokenDependents(document, widget.id, fields, fields)
+      if (broken.length > 0) {
+        return err(
+          'FIELD_IN_USE',
+          `${broken.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} would lose fields it uses.`,
+          { dependents: broken },
+        )
+      }
     }
 
     const timestamp = new Date().toISOString()
@@ -300,7 +336,7 @@ export const RemoveWidgetInput = z
 export const removeWidget = makeTool({
   name: 'remove_widget',
   description:
-    'Deletes a widget and its data. Any minted tool owned by a form is removed from the registry and persistence. Charts that source the widget remain and show an empty state. Use this only when the whole widget should go; use delete_rows to keep its schema. Undo restores the widget, rows, and minted tools.',
+    'Deletes a widget and its data. Any minted tool owned by a form is removed from the registry and persistence. Refused with FIELD_IN_USE while another widget reads this one (a chart with sourceWidgetId, or a reference field that targets it): update or remove those dependents first. Use this only when the whole widget should go; use delete_rows to keep its schema. Undo restores the widget, rows, and minted tools.',
   input: RemoveWidgetInput,
   handler: (input) => {
     const state = useBoardStore.getState()
@@ -309,6 +345,15 @@ export const removeWidget = makeTool({
     )
     if (!widget) {
       return err('WIDGET_NOT_FOUND', `No widget has id "${input.widgetId}".`)
+    }
+
+    const dependents = findDependents(state.document, widget.id)
+    if (dependents.length > 0) {
+      return err(
+        'FIELD_IN_USE',
+        `${dependents.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} ${dependents.length === 1 ? 'reads' : 'read'} “${widget.title}”.`,
+        { dependents },
+      )
     }
 
     const unregisteredTools = state.document.mintedTools

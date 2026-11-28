@@ -1,0 +1,120 @@
+{
+  "state": {
+    "document": {
+      "title": "Untitled workspace",
+      "theme": {
+        "name": "neutral",
+        "mode": "light",
+        "density": "comfortable"
+      },
+      "stateVersion": 2,
+      "mintedTools": [],
+      "humanEditsSinceLastDescribe": 1,
+      "widgets": [
+        {
+          "id": "w_welcome",
+          "type": "note",
+          "title": "A canvas that listens",
+          "position": {
+            "x": 0,
+            "y": 0,
+            "w": 5,
+            "h": 5
+          },
+          "config": {
+            "markdown": "Tell your agent what you are working on. Chameleon will turn this quiet space into the software you need.",
+            "variant": "plain"
+          },
+          "dataset": null,
+          "createdAt": "2026-08-28T00:00:00.000Z",
+          "updatedAt": "2026-08-28T00:00:00.000Z",
+          "lastModifiedBy": "agent"
+        },
+        {
+          "id": "w_first_steps",
+          "type": "table",
+          "title": "What happens next",
+          "position": {
+            "x": 5,
+            "y": 0,
+            "w": 7,
+            "h": 5
+          },
+          "config": {
+            "rowNumbers": true
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "step",
+                "label": "Step",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_step_one",
+                "_createdAt": "2026-08-28T00:00:00.000Z",
+                "_updatedAt": "2026-08-28T00:00:00.000Z",
+                "_createdBy": "agent",
+                "step": "Your agent reads the board"
+              },
+              {
+                "_id": "r_step_two",
+                "_createdAt": "2026-08-28T00:00:00.000Z",
+                "_updatedAt": "2026-08-28T00:00:00.000Z",
+                "_createdBy": "agent",
+                "step": "Widgets appear live"
+              },
+              {
+                "_id": "r_step_three",
+                "_createdAt": "2026-08-28T00:00:00.000Z",
+                "_updatedAt": "2026-08-28T00:00:00.000Z",
+                "_createdBy": "agent",
+                "step": "You keep editing by hand"
+              }
+            ]
+          },
+          "createdAt": "2026-08-28T00:00:00.000Z",
+          "updatedAt": "2026-08-28T00:00:00.000Z",
+          "lastModifiedBy": "agent"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "actor": "human",
+        "action": "load_sample",
+        "summary": "Loaded a sample board",
+        "seq": 2,
+        "at": "2026-11-27T23:52:08.216Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "widgets"
+            ],
+            "value": []
+          },
+          {
+            "op": "replace",
+            "path": [
+              "humanEditsSinceLastDescribe"
+            ],
+            "value": 0
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 1
+          }
+        ],
+        "undone": false
+      }
+    ]
+  },
+  "version": 3
+}

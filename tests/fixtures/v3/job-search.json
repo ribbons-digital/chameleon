@@ -1,0 +1,387 @@
+{
+  "state": {
+    "document": {
+      "title": "Job search",
+      "theme": {
+        "name": "neutral",
+        "mode": "dark",
+        "density": "compact"
+      },
+      "stateVersion": 22,
+      "mintedTools": [],
+      "humanEditsSinceLastDescribe": 0,
+      "widgets": [
+        {
+          "id": "w__ppmzENf",
+          "type": "kanban",
+          "title": "Pipeline",
+          "position": {
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 8
+          },
+          "config": {
+            "groupByField": "status",
+            "cardTitleField": "title",
+            "cardDetailFields": []
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "title",
+                "label": "Role",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "status",
+                "label": "Stage",
+                "type": "select",
+                "required": true,
+                "options": [
+                  "applied",
+                  "screen",
+                  "onsite",
+                  "offer"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_m4VSiJrv",
+                "_createdAt": "2026-11-27T23:52:08.228Z",
+                "_updatedAt": "2026-11-27T23:52:08.228Z",
+                "_createdBy": "agent",
+                "title": "Staff engineer, Ribbon",
+                "status": "applied"
+              },
+              {
+                "_id": "r_UbgVSsZN",
+                "_createdAt": "2026-11-27T23:52:08.228Z",
+                "_updatedAt": "2026-11-27T23:52:08.228Z",
+                "_createdBy": "agent",
+                "title": "Design lead, Northwind",
+                "status": "screen"
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.227Z",
+          "updatedAt": "2026-11-27T23:52:08.228Z",
+          "lastModifiedBy": "agent"
+        },
+        {
+          "id": "w_Ju59sfBb",
+          "type": "table",
+          "title": "Contacts",
+          "position": {
+            "x": 0,
+            "y": 8,
+            "w": 6,
+            "h": 6
+          },
+          "config": {
+            "rowNumbers": false
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "company",
+                "label": "Company",
+                "type": "text",
+                "required": true
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_Eg7wpy49",
+                "_createdAt": "2026-11-27T23:52:08.228Z",
+                "_updatedAt": "2026-11-27T23:52:08.228Z",
+                "_createdBy": "agent",
+                "name": "Sam Patel",
+                "company": "Ribbon"
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.228Z",
+          "updatedAt": "2026-11-27T23:52:08.228Z",
+          "lastModifiedBy": "agent"
+        },
+        {
+          "id": "w_Lh7X7hV9",
+          "type": "checklist",
+          "title": "Weekly goals",
+          "position": {
+            "x": 0,
+            "y": 14,
+            "w": 4,
+            "h": 8
+          },
+          "config": {
+            "showCompleted": true,
+            "sortBy": "manual",
+            "showProgress": true
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "text",
+                "label": "Item",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "done",
+                "label": "Done",
+                "type": "boolean",
+                "required": false
+              },
+              {
+                "key": "due",
+                "label": "Due",
+                "type": "date",
+                "required": false
+              },
+              {
+                "key": "note",
+                "label": "Note",
+                "type": "text",
+                "required": false
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_JZCsgFsy",
+                "_createdAt": "2026-11-27T23:52:08.228Z",
+                "_updatedAt": "2026-11-27T23:52:08.228Z",
+                "_createdBy": "agent",
+                "text": "Apply to three roles",
+                "done": false
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.228Z",
+          "updatedAt": "2026-11-27T23:52:08.228Z",
+          "lastModifiedBy": "agent"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added kanban “Pipeline”",
+        "seq": 16,
+        "at": "2026-11-27T23:52:08.227Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 15
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 2 rows to “Pipeline”",
+        "seq": 17,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              1
+            ]
+          },
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.227Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 16
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added table “Contacts”",
+        "seq": 18,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 17
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 1 row to “Contacts”",
+        "seq": 19,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 18
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added checklist “Weekly goals”",
+        "seq": 20,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              2
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 19
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 1 row to “Weekly goals”",
+        "seq": 21,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              2,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 20
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "set_theme",
+        "summary": "Set theme to neutral dark compact · Renamed board to “Job search”",
+        "rationale": "Dark compact for a tracker.",
+        "seq": 22,
+        "at": "2026-11-27T23:52:08.228Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "theme"
+            ],
+            "value": {
+              "name": "neutral",
+              "mode": "light",
+              "density": "comfortable"
+            }
+          },
+          {
+            "op": "replace",
+            "path": [
+              "title"
+            ],
+            "value": "Untitled workspace"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 21
+          }
+        ],
+        "undone": false
+      }
+    ]
+  },
+  "version": 3
+}

@@ -21,6 +21,7 @@ import { ActivityDrawer } from './components/ActivityDrawer'
 import { AddWidgetMenu } from './components/AddWidgetMenu'
 import { AgentPulse } from './components/AgentPulse'
 import { BoardTitle } from './components/BoardTitle'
+import { LoadIssueBanner } from './components/LoadIssueBanner'
 import { BoardGrid } from './grid/BoardGrid'
 import { useBoardStore } from './store/boardStore'
 import { usePersistHealth } from './store/persistStorage'
@@ -122,6 +123,8 @@ function App() {
               xstyle={styles.banner}
             />
           )}
+
+          <LoadIssueBanner xstyle={styles.banner} />
 
           {persistHealth === 'quota' && (
             <Banner

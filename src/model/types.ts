@@ -10,7 +10,18 @@ export type WidgetType =
   | 'note'
   | 'form'
 
-export type FieldType = 'text' | 'number' | 'date' | 'select' | 'boolean' | 'url'
+export type FieldType =
+  | 'text'
+  | 'number'
+  | 'date'
+  | 'select'
+  | 'boolean'
+  | 'url'
+  | 'time'
+  | 'datetime'
+  | 'multi_select'
+  | 'color'
+  | 'reference'
 
 export type ThemeName =
   | 'neutral'
@@ -36,7 +47,12 @@ export type Field = {
   label: string
   type: FieldType
   required: boolean
+  /** Required for select and multi_select; forbidden otherwise. */
   options?: string[]
+  /** Reference fields only: "self" for this dataset, or another widget's id. */
+  target?: string
+  /** Reference fields only: true stores an array of row ids. */
+  multiple?: boolean
   description?: string
 }
 

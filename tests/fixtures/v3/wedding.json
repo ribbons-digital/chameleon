@@ -1,0 +1,726 @@
+{
+  "state": {
+    "document": {
+      "title": "Untitled workspace",
+      "theme": {
+        "name": "neutral",
+        "mode": "light",
+        "density": "comfortable"
+      },
+      "stateVersion": 14,
+      "mintedTools": [],
+      "humanEditsSinceLastDescribe": 3,
+      "widgets": [
+        {
+          "id": "w_6qfrvk5-",
+          "type": "checklist",
+          "title": "Before the venue tour",
+          "position": {
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 8
+          },
+          "config": {
+            "showCompleted": true,
+            "sortBy": "manual",
+            "showProgress": true
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "text",
+                "label": "Item",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "done",
+                "label": "Done",
+                "type": "boolean",
+                "required": false
+              },
+              {
+                "key": "due",
+                "label": "Due",
+                "type": "date",
+                "required": false
+              },
+              {
+                "key": "note",
+                "label": "Note",
+                "type": "text",
+                "required": false
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_8bMfRiCz",
+                "_createdAt": "2026-11-27T23:52:08.219Z",
+                "_updatedAt": "2026-11-27T23:52:08.226Z",
+                "_createdBy": "agent",
+                "text": "Book photographer",
+                "done": true
+              },
+              {
+                "_id": "r_X7ezvdvy",
+                "_createdAt": "2026-11-27T23:52:08.219Z",
+                "_updatedAt": "2026-11-27T23:52:08.219Z",
+                "_createdBy": "agent",
+                "text": "Taste cake",
+                "done": false
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.218Z",
+          "updatedAt": "2026-11-27T23:52:08.226Z",
+          "lastModifiedBy": "human"
+        },
+        {
+          "id": "w_AzOinP6_",
+          "type": "table",
+          "title": "Guest list",
+          "position": {
+            "x": 4,
+            "y": 0,
+            "w": 8,
+            "h": 8
+          },
+          "config": {
+            "rowNumbers": false
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "name",
+                "label": "Name",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "rsvp",
+                "label": "RSVP",
+                "type": "select",
+                "required": true,
+                "options": [
+                  "yes",
+                  "no",
+                  "pending"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_v_Ewm2SU",
+                "_createdAt": "2026-11-27T23:52:08.220Z",
+                "_updatedAt": "2026-11-27T23:52:08.227Z",
+                "_createdBy": "agent",
+                "name": "Avery Chen",
+                "rsvp": "yes"
+              },
+              {
+                "_id": "r_gOBkB_LI",
+                "_createdAt": "2026-11-27T23:52:08.220Z",
+                "_updatedAt": "2026-11-27T23:52:08.220Z",
+                "_createdBy": "agent",
+                "name": "Jordan Lee",
+                "rsvp": "yes"
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.220Z",
+          "updatedAt": "2026-11-27T23:52:08.227Z",
+          "lastModifiedBy": "human"
+        },
+        {
+          "id": "w_kvmdYQzK",
+          "type": "kanban",
+          "title": "Vendors",
+          "position": {
+            "x": 0,
+            "y": 8,
+            "w": 8,
+            "h": 10
+          },
+          "config": {
+            "groupByField": "status",
+            "cardTitleField": "title",
+            "cardDetailFields": []
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "title",
+                "label": "Vendor",
+                "type": "text",
+                "required": true
+              },
+              {
+                "key": "status",
+                "label": "Status",
+                "type": "select",
+                "required": true,
+                "options": [
+                  "to research",
+                  "contacted",
+                  "booked"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_KX5O0iLZ",
+                "_createdAt": "2026-11-27T23:52:08.221Z",
+                "_updatedAt": "2026-11-27T23:52:08.221Z",
+                "_createdBy": "agent",
+                "title": "DJ",
+                "status": "to research"
+              },
+              {
+                "_id": "r_60ftIYC4",
+                "_createdAt": "2026-11-27T23:52:08.221Z",
+                "_updatedAt": "2026-11-27T23:52:08.226Z",
+                "_createdBy": "agent",
+                "title": "Florist",
+                "status": "booked"
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.221Z",
+          "updatedAt": "2026-11-27T23:52:08.226Z",
+          "lastModifiedBy": "human"
+        },
+        {
+          "id": "w_8gXctorM",
+          "type": "note",
+          "title": "Budget notes",
+          "position": {
+            "x": 8,
+            "y": 8,
+            "w": 4,
+            "h": 10
+          },
+          "config": {
+            "markdown": "Cap florist at $2k. Venue deposit due March.",
+            "variant": "plain"
+          },
+          "dataset": null,
+          "createdAt": "2026-11-27T23:52:08.221Z",
+          "updatedAt": "2026-11-27T23:52:08.222Z",
+          "lastModifiedBy": "agent"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added checklist “Before the venue tour”",
+        "rationale": "Wedding prep checklist.",
+        "seq": 4,
+        "at": "2026-11-27T23:52:08.219Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 3
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 2 rows to “Before the venue tour”",
+        "seq": 5,
+        "at": "2026-11-27T23:52:08.220Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              1
+            ]
+          },
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.218Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 4
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added table “Guest list”",
+        "rationale": "Track 80 guests.",
+        "seq": 6,
+        "at": "2026-11-27T23:52:08.220Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 5
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 2 rows to “Guest list”",
+        "seq": 7,
+        "at": "2026-11-27T23:52:08.221Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1,
+              "dataset",
+              "rows",
+              1
+            ]
+          },
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 6
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added kanban “Vendors”",
+        "rationale": "Vendor pipeline.",
+        "seq": 8,
+        "at": "2026-11-27T23:52:08.221Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              2
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 7
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Added 2 rows to “Vendors”",
+        "seq": 9,
+        "at": "2026-11-27T23:52:08.221Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              2,
+              "dataset",
+              "rows",
+              1
+            ]
+          },
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              2,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 8
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added note “Budget notes”",
+        "rationale": "Budget scratch pad.",
+        "seq": 10,
+        "at": "2026-11-27T23:52:08.221Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              3
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 9
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "set_layout",
+        "summary": "Rearranged 4 widgets",
+        "rationale": "Checklist and guests on top, vendors wide below.",
+        "seq": 11,
+        "at": "2026-11-27T23:52:08.222Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              3,
+              "position"
+            ],
+            "value": {
+              "x": 0,
+              "y": 22,
+              "w": 5,
+              "h": 5
+            }
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              3,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.221Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              2,
+              "position"
+            ],
+            "value": {
+              "x": 0,
+              "y": 14,
+              "w": 8,
+              "h": 8
+            }
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              2,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.221Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "position"
+            ],
+            "value": {
+              "x": 0,
+              "y": 8,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.220Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 10
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "human",
+        "action": "update_rows",
+        "summary": "Moved Florist to booked",
+        "seq": 12,
+        "at": "2026-11-27T23:52:08.226Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              2,
+              "dataset",
+              "rows"
+            ],
+            "value": [
+              {
+                "_id": "r_60ftIYC4",
+                "_createdAt": "2026-11-27T23:52:08.221Z",
+                "_updatedAt": "2026-11-27T23:52:08.221Z",
+                "_createdBy": "agent",
+                "title": "Florist",
+                "status": "contacted"
+              },
+              {
+                "_id": "r_KX5O0iLZ",
+                "_createdAt": "2026-11-27T23:52:08.221Z",
+                "_updatedAt": "2026-11-27T23:52:08.221Z",
+                "_createdBy": "agent",
+                "title": "DJ",
+                "status": "to research"
+              }
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              2,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.222Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              2,
+              "lastModifiedBy"
+            ],
+            "value": "agent"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "humanEditsSinceLastDescribe"
+            ],
+            "value": 0
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 11
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "human",
+        "action": "update_rows",
+        "summary": "Checked off “Book photographer”",
+        "seq": 13,
+        "at": "2026-11-27T23:52:08.226Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              0,
+              "done"
+            ],
+            "value": false
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              0,
+              "_updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.219Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.219Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "lastModifiedBy"
+            ],
+            "value": "agent"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "humanEditsSinceLastDescribe"
+            ],
+            "value": 1
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 12
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "human",
+        "action": "update_rows",
+        "summary": "Edited “Guest list”",
+        "seq": 14,
+        "at": "2026-11-27T23:52:08.227Z",
+        "inversePatches": [
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "dataset",
+              "rows",
+              0,
+              "rsvp"
+            ],
+            "value": "pending"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "dataset",
+              "rows",
+              0,
+              "_updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.220Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.222Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              1,
+              "lastModifiedBy"
+            ],
+            "value": "agent"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "humanEditsSinceLastDescribe"
+            ],
+            "value": 2
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 13
+          }
+        ],
+        "undone": false
+      }
+    ]
+  },
+  "version": 3
+}

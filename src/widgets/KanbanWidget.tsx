@@ -13,8 +13,9 @@ import {
   KANBAN_UNGROUPED,
 } from '../model/kanbanOrder'
 import { LIMITS } from '../model/limits'
-import type { Field, KanbanWidget as KanbanWidgetModel, Row } from '../model/types'
-import { humanAddRow, humanMoveKanbanCard } from '../store/human'
+import type { Field, KanbanWidget as KanbanWidgetModel, Row, Widget } from '../model/types'
+import { useBoardStore } from '../store/boardStore'
+import { formatValue, humanAddRow, humanMoveKanbanCard } from '../store/human'
 import { widgetStyles } from './styles'
 
 const CARD_MIME = 'application/x-chameleon-row'
@@ -40,12 +41,16 @@ function cardTitle(row: Row, field: Field | undefined): string {
   return value === undefined || value === null || value === '' ? 'Untitled' : String(value)
 }
 
-function cardDetails(row: Row, fields: Field[]): string | undefined {
+function cardDetails(
+  row: Row,
+  fields: Field[],
+  board: { widgets: readonly Widget[]; ownerId: string },
+): string | undefined {
   const parts = fields
     .map((field) => {
-      const value = row[field.key]
-      if (value === undefined || value === null || value === '') return undefined
-      return `${field.label}: ${String(value)}`
+      const text = formatValue(field, row[field.key], board)
+      if (text === '') return undefined
+      return `${field.label}: ${text}`
     })
     .filter((part): part is string => Boolean(part))
   return parts.length > 0 ? parts.join(' · ') : undefined
@@ -74,6 +79,7 @@ export function KanbanWidgetView({ widget }: { widget: KanbanWidgetModel }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [draggingId, setDraggingId] = useState<string | null>(null)
+  const widgets = useBoardStore((state) => state.document.widgets)
   const [dropHint, setDropHint] = useState<{ column: string; index: number } | null>(
     null,
   )
@@ -189,7 +195,10 @@ export function KanbanWidgetView({ widget }: { widget: KanbanWidgetModel }) {
               <VStack gap={2}>
                 {cards.map((row, index) => {
                   const title = cardTitle(row, titleField)
-                  const details = cardDetails(row, detailFields)
+                  const details = cardDetails(row, detailFields, {
+                    widgets,
+                    ownerId: widget.id,
+                  })
                   const dragging = draggingId === row._id
                   const othersIndex = others.findIndex((candidate) => candidate._id === row._id)
                   const hintHere =

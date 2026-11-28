@@ -82,3 +82,41 @@ describe('chart data preparation', () => {
     ])
   })
 })
+
+describe('chart empty states tell the true cause (spec 4.3)', () => {
+  it('says "No data yet" only when there are no rows', async () => {
+    const { chartProblem } = await import('../../src/widgets/chartData')
+    expect(chartProblem(chart('none'), { ...dataset, rows: [] })?.title).toBe('No data yet')
+    expect(chartProblem(chart('none'), dataset)).toBeUndefined()
+  })
+
+  it('names a missing field, even when rows exist', async () => {
+    const { chartProblem } = await import('../../src/widgets/chartData')
+    const renamed = { ...chart('none'), config: { ...chart('none').config, yFields: ['total'] } }
+    expect(chartProblem(renamed, dataset)?.title).toBe(
+      'This chart uses field total, which no longer exists.',
+    )
+    expect(chartProblem(renamed, { ...dataset, rows: [] })?.title).toBe(
+      'This chart uses field total, which no longer exists.',
+    )
+  })
+
+  it('names a value field that is no longer a number', async () => {
+    const { chartProblem } = await import('../../src/widgets/chartData')
+    const asText: DataSet = {
+      ...dataset,
+      fields: dataset.fields.map((field) =>
+        field.key === 'amount' ? { ...field, type: 'text' } : field,
+      ),
+    }
+    expect(chartProblem(chart('sum'), asText)?.title).toBe(
+      'This chart needs a number field, but Amount is text.',
+    )
+    expect(chartProblem(chart('count'), asText)).toBeUndefined()
+  })
+
+  it('says when no fields are bound', async () => {
+    const { chartProblem } = await import('../../src/widgets/chartData')
+    expect(chartProblem(chart('none'), { fields: [], rows: [] })?.title).toBe('No fields yet')
+  })
+})

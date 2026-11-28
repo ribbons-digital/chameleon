@@ -1,0 +1,307 @@
+{
+  "state": {
+    "document": {
+      "title": "Untitled workspace",
+      "theme": {
+        "name": "neutral",
+        "mode": "light",
+        "density": "comfortable"
+      },
+      "stateVersion": 30,
+      "mintedTools": [
+        {
+          "toolName": "log_blood_sugar",
+          "widgetId": "w_NTfjxeWi",
+          "description": "Records one blood-glucose reading in mg/dL with meal context. Example: reading 104, context after meal.",
+          "createdAt": "2026-11-27T23:52:08.230Z"
+        }
+      ],
+      "humanEditsSinceLastDescribe": 0,
+      "widgets": [
+        {
+          "id": "w_NTfjxeWi",
+          "type": "form",
+          "title": "Blood sugar log",
+          "position": {
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 8
+          },
+          "config": {
+            "submitLabel": "Add entry",
+            "showRecentSubmissions": 3
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "reading",
+                "label": "Blood sugar (mg/dL)",
+                "type": "number",
+                "required": true
+              },
+              {
+                "key": "context",
+                "label": "When taken",
+                "type": "select",
+                "required": true,
+                "options": [
+                  "fasting",
+                  "before meal",
+                  "after meal",
+                  "bedtime"
+                ]
+              },
+              {
+                "key": "note",
+                "label": "Note",
+                "type": "text",
+                "required": false
+              }
+            ],
+            "rows": [
+              {
+                "_id": "r_Y5nDyWC2",
+                "_createdAt": "2026-11-27T23:52:08.230Z",
+                "_updatedAt": "2026-11-27T23:52:08.230Z",
+                "_createdBy": "agent",
+                "reading": 104,
+                "context": "after meal"
+              },
+              {
+                "_id": "r_fbtkqBmN",
+                "_createdAt": "2026-11-27T23:52:08.230Z",
+                "_updatedAt": "2026-11-27T23:52:08.230Z",
+                "_createdBy": "agent",
+                "reading": 96,
+                "context": "fasting"
+              }
+            ]
+          },
+          "createdAt": "2026-11-27T23:52:08.229Z",
+          "updatedAt": "2026-11-27T23:52:08.230Z",
+          "lastModifiedBy": "agent"
+        },
+        {
+          "id": "w_GCTADDFK",
+          "type": "chart",
+          "title": "Glucose trend",
+          "position": {
+            "x": 0,
+            "y": 8,
+            "w": 6,
+            "h": 6
+          },
+          "config": {
+            "chartType": "line",
+            "xField": "_createdAt",
+            "yFields": [
+              "reading"
+            ],
+            "sourceWidgetId": "w_NTfjxeWi",
+            "aggregate": "none"
+          },
+          "dataset": {
+            "fields": [
+              {
+                "key": "reading",
+                "label": "Reading",
+                "type": "number",
+                "required": true
+              }
+            ],
+            "rows": []
+          },
+          "createdAt": "2026-11-27T23:52:08.229Z",
+          "updatedAt": "2026-11-27T23:52:08.229Z",
+          "lastModifiedBy": "agent"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added form “Blood sugar log”",
+        "rationale": "Log readings.",
+        "seq": 24,
+        "at": "2026-11-27T23:52:08.229Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 23
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_widget",
+        "summary": "Added chart “Glucose trend”",
+        "seq": 25,
+        "at": "2026-11-27T23:52:08.229Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              1
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 24
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "create_form_tool",
+        "summary": "Minted log_blood_sugar from “Blood sugar log”",
+        "rationale": "Mint the logging shortcut.",
+        "seq": 26,
+        "at": "2026-11-27T23:52:08.230Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "mintedTools",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 25
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Logged to “Blood sugar log”",
+        "seq": 27,
+        "at": "2026-11-27T23:52:08.230Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              0
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.229Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 26
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Logged to “Blood sugar log”",
+        "seq": 28,
+        "at": "2026-11-27T23:52:08.230Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              1
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 27
+          }
+        ],
+        "undone": false
+      },
+      {
+        "actor": "agent",
+        "action": "add_rows",
+        "summary": "Logged to “Blood sugar log”",
+        "seq": 29,
+        "at": "2026-11-27T23:52:08.231Z",
+        "inversePatches": [
+          {
+            "op": "remove",
+            "path": [
+              "widgets",
+              0,
+              "dataset",
+              "rows",
+              2
+            ]
+          },
+          {
+            "op": "replace",
+            "path": [
+              "widgets",
+              0,
+              "updatedAt"
+            ],
+            "value": "2026-11-27T23:52:08.230Z"
+          },
+          {
+            "op": "replace",
+            "path": [
+              "stateVersion"
+            ],
+            "value": 28
+          }
+        ],
+        "undone": true
+      },
+      {
+        "seq": 30,
+        "at": "2026-11-27T23:52:08.231Z",
+        "actor": "agent",
+        "action": "undo",
+        "summary": "Undid: Logged to “Blood sugar log”",
+        "inversePatches": [],
+        "undone": false
+      }
+    ]
+  },
+  "version": 3
+}

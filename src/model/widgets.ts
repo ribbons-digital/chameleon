@@ -159,6 +159,53 @@ function referencedKeys(type: WidgetType, config: WidgetConfig): string[] {
   }
 }
 
+/**
+ * The same config with every field key renamed (`renames`: old key → new key).
+ * Keys that are not renamed stay as they are.
+ */
+export function renameConfigKeys(
+  type: WidgetType,
+  config: WidgetConfig,
+  renames: ReadonlyMap<string, string>,
+): WidgetConfig {
+  const rename = (key: string) => renames.get(key) ?? key
+  switch (type) {
+    case 'table': {
+      const table = config as TableConfig
+      return {
+        ...table,
+        ...(table.columnOrder ? { columnOrder: table.columnOrder.map(rename) } : {}),
+        ...(table.sort ? { sort: { ...table.sort, field: rename(table.sort.field) } } : {}),
+      }
+    }
+    case 'kanban': {
+      const kanban = config as KanbanConfig
+      return {
+        ...kanban,
+        groupByField: rename(kanban.groupByField),
+        cardTitleField: rename(kanban.cardTitleField),
+        cardDetailFields: kanban.cardDetailFields.map(rename),
+      }
+    }
+    case 'chart': {
+      const chart = config as ChartConfig
+      return {
+        ...chart,
+        xField: rename(chart.xField),
+        yFields: chart.yFields.map(rename),
+      }
+    }
+    case 'checklist':
+    case 'note':
+    case 'form':
+      return config
+    default: {
+      const _exhaustive: never = type
+      return _exhaustive
+    }
+  }
+}
+
 export function validateConfig(
   type: WidgetType,
   config: unknown,

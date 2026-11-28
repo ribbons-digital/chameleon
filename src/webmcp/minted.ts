@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { fieldSchema } from '../model/fields'
+import {
+  COLOR_PATTERN,
+  fieldSchema,
+  TIME_PATTERN,
+  validateValue,
+} from '../model/fields'
 import { uniqueFieldKeys } from '../model/migrate'
 import type {
   BoardDocument,
@@ -27,6 +32,22 @@ export function isReservedToolName(name: string): boolean {
   return name.startsWith('chameleon_') || RESERVED_TOOL_NAMES.has(name)
 }
 
+/**
+ * A minted input for a newer field type. The JSON Schema the agent sees is the
+ * exact form from spec 4.1, while the check reuses `validateValue`, so the
+ * minted tool, add_rows, and the form accept and reject the same values.
+ * Whether a reference names an existing row is checked when the row is added.
+ */
+function checkedLike(field: Field, json: Record<string, unknown>): z.ZodType {
+  return z
+    .unknown()
+    .superRefine((value, context) => {
+      const result = validateValue(field, value)
+      if (!result.ok) context.addIssue({ code: 'custom', message: result.message })
+    })
+    .meta(json)
+}
+
 function schemaForField(field: Field): z.ZodType {
   let schema: z.ZodType
   switch (field.type) {
@@ -49,6 +70,30 @@ function schemaForField(field: Field): z.ZodType {
       break
     case 'url':
       schema = z.string().url()
+      break
+    case 'time':
+      schema = checkedLike(field, { type: 'string', pattern: TIME_PATTERN.source })
+      break
+    case 'datetime':
+      schema = checkedLike(field, { type: 'string', format: 'date-time' })
+      break
+    case 'multi_select':
+      schema = checkedLike(field, {
+        type: 'array',
+        items: { enum: field.options ?? [] },
+        uniqueItems: true,
+      })
+      break
+    case 'color':
+      schema = checkedLike(field, { type: 'string', pattern: COLOR_PATTERN.source })
+      break
+    case 'reference':
+      schema = checkedLike(
+        field,
+        field.multiple
+          ? { type: 'array', items: { type: 'string' }, uniqueItems: true }
+          : { type: 'string' },
+      )
       break
     default: {
       const _exhaustive: never = field.type

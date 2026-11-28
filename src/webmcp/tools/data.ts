@@ -1,9 +1,15 @@
 import { z } from 'zod'
-import { fieldSchema, parseRowValues, type RowIssue } from '../../model/fields'
+import { brokenDependents } from '../../model/dependents'
+import { bindFieldSchema, parseRowValues, type RowIssue } from '../../model/fields'
 import { LIMITS } from '../../model/limits'
 import { migrateRows, uniqueFieldKeys } from '../../model/migrate'
+import {
+  checkReferenceTargets,
+  clearReferences,
+  referenceContext,
+} from '../../model/references'
 import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, Widget } from '../../model/types'
-import { validateConfig } from '../../model/widgets'
+import { renameConfigKeys, validateConfig } from '../../model/widgets'
 import { useBoardStore } from '../../store/boardStore'
 import { mutate } from '../../store/mutate'
 import { unfinishedWidgets, isRepeatedLogTitle } from '../../store/selectors'
@@ -15,7 +21,7 @@ import { MutationFields, WidgetId } from '../schemas'
 export const BindDataInput = z
   .object({
     widgetId: WidgetId,
-    fields: z.array(fieldSchema).min(1).max(LIMITS.fieldsPerDataset),
+    fields: z.array(bindFieldSchema).min(1).max(LIMITS.fieldsPerDataset),
     ...MutationFields,
   })
   .strict()
@@ -108,10 +114,60 @@ function assignBoundConfig(
   }
 }
 
+type BindField = z.infer<typeof bindFieldSchema>
+
+/**
+ * Reads the renames in a bind_data field list as new key → old key.
+ * A field whose renamedFrom equals its own key is not a rename.
+ */
+function readRenames(
+  input: BindField[],
+  previous: Field[],
+):
+  | { ok: true; renames: Map<string, string> }
+  | { ok: false; code: 'FIELD_NOT_FOUND' | 'INVALID_CONFIG'; message: string; details: unknown } {
+  const renames = new Map<string, string>()
+  const previousKeys = new Set(previous.map((field) => field.key))
+  const sources = new Set<string>()
+  for (const field of input) {
+    const from = field.renamedFrom
+    if (from === undefined || from === field.key) continue
+    if (!previousKeys.has(from)) {
+      return {
+        ok: false,
+        code: 'FIELD_NOT_FOUND',
+        message: `renamedFrom "${from}" is not a field of this widget.`,
+        details: { missingKey: from, fieldKey: field.key },
+      }
+    }
+    if (sources.has(from)) {
+      return {
+        ok: false,
+        code: 'INVALID_CONFIG',
+        message: `Two fields name renamedFrom "${from}". Rename a field only once.`,
+        details: { renamedFrom: from },
+      }
+    }
+    sources.add(from)
+    renames.set(field.key, from)
+  }
+  for (const field of input) {
+    if (sources.has(field.key) && !renames.has(field.key)) {
+      return {
+        ok: false,
+        code: 'INVALID_CONFIG',
+        message: `Field "${field.key}" is renamed to another key and also kept. Keep it or rename it, not both.`,
+        details: { fieldKey: field.key },
+      }
+    }
+  }
+  return { ok: true, renames }
+}
+
 export const bindData = makeTool({
   name: 'bind_data',
   description:
-    'Defines or replaces fields for a table, kanban, chart, or form; it never inserts rows. Existing rows migrate: kept keys survive, removed keys drop, and invalid select values clear. Form minted tools re-register with the new schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys and text|number|date|select|boolean|url types; select needs options.',
+    'Defines or replaces fields for a table, kanban, chart, or form; it never inserts rows. To rename a field, give the new key with renamedFrom set to the old key: values move, and charts, config, and the minted tool follow. Without renamedFrom, a missing key is a removed field and its values drop. Removing a field, or changing its type, that another widget uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys and text|number|date|select|boolean|url|time|datetime|multi_select|color|reference types; select and multi_select need options; reference needs target.',
   input: BindDataInput,
   handler: (input) => {
     const widget = findWidget(input.widgetId)
@@ -126,40 +182,86 @@ export const bindData = makeTool({
           : 'Checklist widgets have a fixed schema (text, done, due, note). Skip bind_data and call add_rows.',
       )
     }
-    const duplicate = uniqueFieldKeys(input.fields)
+    const duplicate = uniqueFieldKeys(input.fields as Field[])
     if (duplicate) {
       return err('INVALID_CONFIG', `Field key "${duplicate}" is duplicated.`, {
         duplicateKey: duplicate,
       })
     }
-    const fields = input.fields as Field[]
-    const validated = validateConfig(widget.type, widget.config, fields)
+    const previous = widget.dataset?.fields ?? []
+    const renamed = readRenames(input.fields, previous)
+    if (!renamed.ok) {
+      return err(renamed.code, renamed.message, renamed.details)
+    }
+    const renames = renamed.renames
+    // Old key → new key, for config and dependents.
+    const forward = new Map([...renames].map(([to, from]) => [from, to]))
+    const fields: Field[] = input.fields.map(
+      ({ renamedFrom: _renamedFrom, ...field }) => field as Field,
+    )
+    const document = useBoardStore.getState().document
+    const targetIssue = checkReferenceTargets(document.widgets, fields)
+    if (targetIssue) {
+      return err(targetIssue.code, targetIssue.message, targetIssue.details)
+    }
+    // A chart that reads another widget keeps its config keys: they name the source's fields.
+    const ownConfigFollows = !(widget.type === 'chart' && widget.config.sourceWidgetId)
+    const ownConfig = ownConfigFollows
+      ? renameConfigKeys(widget.type, widget.config, forward)
+      : widget.config
+    const validated = validateConfig(widget.type, ownConfig, fields)
     if ('error' in validated) {
       return err(validated.error.code, validated.error.message, validated.error.details)
     }
+    const broken = brokenDependents(document, widget.id, previous, fields, forward)
+    if (broken.length > 0) {
+      return err(
+        'FIELD_IN_USE',
+        `${broken.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} still ${broken.length === 1 ? 'uses' : 'use'} ${[...new Set(broken.flatMap((dependent) => dependent.uses))].map((key) => `"${key}"`).join(', ')}.`,
+        { dependents: broken },
+      )
+    }
 
-    const previous = widget.dataset?.fields ?? []
-    const remintedTools = useBoardStore
-      .getState()
-      .document.mintedTools.filter((tool) => tool.widgetId === input.widgetId)
+    const remintedTools = document.mintedTools
+      .filter((tool) => tool.widgetId === input.widgetId)
       .map((tool) => tool.toolName)
+    const followers = document.widgets.filter(
+      (candidate) =>
+        candidate.type === 'chart' && candidate.config.sourceWidgetId === widget.id,
+    )
     let migratedRowCount = 0
     const timestamp = new Date().toISOString()
+    const renameList = [...renames].map(([to, from]) => ({ from, to }))
+    const renameSummary =
+      renameList.length > 0
+        ? ` (renamed ${renameList.map(({ from, to }) => `${from} to ${to}`).join(', ')})`
+        : ''
     mutate(
       {
         actor: 'agent',
         action: 'bind_data',
-        summary: `Bound ${fields.length} fields on “${widget.title}”`,
+        summary: `Bound ${fields.length} fields on “${widget.title}”${renameSummary}`,
         rationale: input.rationale,
       },
       (draft) => {
         const target = draft.widgets.find((candidate) => candidate.id === input.widgetId)
         if (!target || target.type === 'note' || target.type === 'checklist') return
-        const rows = migrateRows(target.dataset.rows, previous, fields)
+        const rows = migrateRows(target.dataset.rows, previous, fields, {
+          renames,
+          context: referenceContext(draft.widgets as Widget[], target.id),
+        })
         migratedRowCount = rows.length
         target.dataset = { fields: structuredClone(fields), rows }
         assignBoundConfig(target, validated.config)
         stamp(target, 'agent', timestamp)
+        if (forward.size > 0) {
+          for (const follower of followers) {
+            const live = draft.widgets.find((candidate) => candidate.id === follower.id)
+            if (!live || live.type !== 'chart') continue
+            live.config = renameConfigKeys('chart', live.config, forward) as ChartConfig
+            stamp(live, 'agent', timestamp)
+          }
+        }
         for (const record of draft.mintedTools) {
           if (record.widgetId !== input.widgetId) continue
           const prefix = record.description.replace(
@@ -181,6 +283,12 @@ export const bindData = makeTool({
       widgetId: input.widgetId,
       fields,
       migratedRowCount,
+      ...(renameList.length > 0
+        ? {
+            renamed: renameList,
+            followedBy: followers.map((follower) => follower.id),
+          }
+        : {}),
       remintedTool: remintedTools[0],
       next,
       unfinished: unfinishedWidgets(useBoardStore.getState().document),
@@ -255,6 +363,10 @@ export const updateRows = makeTool({
       const parsed = parseRowValues(dataset.dataset.fields, toValidate, {
         index,
         partial: true,
+        context: referenceContext(
+          useBoardStore.getState().document.widgets,
+          widget.id,
+        ),
       })
       if (!parsed.ok) issues.push(...parsed.issues)
       else {
@@ -307,7 +419,7 @@ export const updateRows = makeTool({
 export const deleteRows = makeTool({
   name: 'delete_rows',
   description:
-    'Deletes rows by id from one widget. Up to 50 per call. Deleted rows can be restored with undo. If you intend to clear an entire widget, pass all row ids from read_widget_data rather than deleting the widget itself.',
+    'Deletes rows by id from one widget. Up to 50 per call. References to these rows in reference fields are cleared in the same change. Deleted rows and cleared references can be restored with one undo. If you intend to clear an entire widget, pass all row ids from read_widget_data rather than deleting the widget itself.',
   input: DeleteRowsInput,
   handler: (input) => {
     const widget = findWidget(input.widgetId)
@@ -327,6 +439,7 @@ export const deleteRows = makeTool({
     }
 
     const uniqueIds = [...new Set(input.rowIds)]
+    let clearedReferences = 0
     mutate(
       {
         actor: 'agent',
@@ -340,6 +453,8 @@ export const deleteRows = makeTool({
         const drop = new Set(uniqueIds)
         target.dataset.rows = target.dataset.rows.filter((row) => !drop.has(row._id))
         stamp(target, 'agent', new Date().toISOString())
+        // Same change as the delete, so one undo restores the rows and the references.
+        clearedReferences = clearReferences(draft.widgets as Widget[], target.id, drop)
       },
     )
 
@@ -352,6 +467,7 @@ export const deleteRows = makeTool({
       widgetId: input.widgetId,
       deletedCount: uniqueIds.length,
       rowCount,
+      ...(clearedReferences > 0 ? { clearedReferences } : {}),
     })
   },
 })

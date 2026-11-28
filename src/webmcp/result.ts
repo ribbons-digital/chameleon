@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'ROW_NOT_FOUND'
   | 'NO_FIELDS_BOUND'
   | 'FIELD_NOT_FOUND'
+  | 'FIELD_IN_USE'
   | 'NAME_TAKEN'
   | 'RESERVED_NAME'
   | 'NO_CHANGES'
@@ -37,6 +38,8 @@ export const ERROR_HINTS: Record<ErrorCode, string> = {
     'This widget has no field schema yet. Call bind_data first, then add_rows.',
   FIELD_NOT_FOUND:
     'Config names a field key that is not in this widget schema. Call describe_current_state, then retry with a listed key.',
+  FIELD_IN_USE:
+    'Another widget or view node uses this. Update or remove the dependents listed in details first, or use renamedFrom to rename a field.',
   NAME_TAKEN:
     'A tool with this name already exists. Pick a more specific name, or call remove_minted_tool first if you own it.',
   RESERVED_NAME:

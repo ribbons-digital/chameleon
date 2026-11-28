@@ -1,6 +1,6 @@
 import type { Field } from '../model/types'
 
-export type FormValue = string | number | boolean | undefined
+export type FormValue = string | number | boolean | string[] | undefined
 export type FormValues = Record<string, FormValue>
 
 export function collectFormSubmission(

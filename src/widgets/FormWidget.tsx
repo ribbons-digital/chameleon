@@ -3,19 +3,28 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { DateInput } from '@astryxdesign/core/DateInput'
+import {
+  DateTimeInput,
+  type ISODateTimeString,
+} from '@astryxdesign/core/DateTimeInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FormLayout } from '@astryxdesign/core/FormLayout'
 import { List, ListItem } from '@astryxdesign/core/List'
+import { MultiSelector } from '@astryxdesign/core/MultiSelector'
 import { NumberInput } from '@astryxdesign/core/NumberInput'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
+import { TimeInput, type ISOTimeString } from '@astryxdesign/core/TimeInput'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
 import { useState, type FormEvent } from 'react'
-import type { Field, FormWidget as FormWidgetModel } from '../model/types'
+import { toLocalDateTime, withLocalOffset } from '../model/fields'
+import type { Field, FormWidget as FormWidgetModel, Widget } from '../model/types'
+import { useBoardStore } from '../store/boardStore'
 import { formatCell } from '../store/human'
 import { submitFormValues } from '../store/submit'
+import { referenceOptions } from './referenceOptions'
 import { useBoardDensity } from './density'
 import {
   collectFormSubmission,
@@ -62,16 +71,36 @@ function dateValue(value: FormValue): ISODate | undefined {
     : undefined
 }
 
+function listValue(value: FormValue): string[] {
+  return Array.isArray(value) ? value : []
+}
+
+function localDateTime(value: FormValue): ISODateTimeString | undefined {
+  return typeof value === 'string'
+    ? (toLocalDateTime(value) as ISODateTimeString)
+    : undefined
+}
+
+function timeValue(value: FormValue): ISOTimeString | undefined {
+  return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value)
+    ? (value as ISOTimeString)
+    : undefined
+}
+
 function SubmissionField({
   field,
   value,
   onChange,
   defaultOptionality,
+  widgets,
+  ownerId,
 }: {
   field: Field
   value: FormValue
   onChange: (value: FormValue) => void
   defaultOptionality: 'optional' | 'required'
+  widgets: readonly Widget[]
+  ownerId: string
 }) {
   const optionality =
     defaultOptionality === 'required'
@@ -166,6 +195,94 @@ function SubmissionField({
           {...optionality}
         />
       )
+    case 'time':
+      return (
+        <TimeInput
+          label={field.label}
+          description={field.description}
+          value={timeValue(value)}
+          onChange={(next) => onChange(next ?? undefined)}
+          hourFormat="24h"
+          hasClear
+          width="100%"
+          {...optionality}
+        />
+      )
+    case 'datetime':
+      return (
+        <DateTimeInput
+          label={field.label}
+          description={field.description}
+          value={localDateTime(value)}
+          onChange={(next) =>
+            onChange(next ? withLocalOffset(next) ?? next : undefined)
+          }
+          hourFormat="24h"
+          hasClear
+          width="100%"
+          {...optionality}
+        />
+      )
+    case 'color':
+      return (
+        <TextInput
+          label={field.label}
+          description={field.description ?? 'A hex color, such as #1a2b3c.'}
+          placeholder="#1a2b3c"
+          value={textValue(value)}
+          onChange={onChange}
+          htmlName={field.key}
+          width="100%"
+          {...optionality}
+        />
+      )
+    case 'multi_select':
+      return (
+        <MultiSelector
+          label={field.label}
+          description={field.description}
+          options={field.options ?? []}
+          value={listValue(value)}
+          onChange={onChange}
+          triggerDisplay="labels"
+          hasClear
+          width="100%"
+          {...optionality}
+        />
+      )
+    case 'reference': {
+      const options = referenceOptions(field, widgets, ownerId)
+      if (field.multiple) {
+        return (
+          <MultiSelector
+            label={field.label}
+            description={field.description}
+            options={options}
+            value={listValue(value)}
+            onChange={onChange}
+            triggerDisplay="labels"
+            hasSearch={options.length > 15}
+            hasClear
+            width="100%"
+            {...optionality}
+          />
+        )
+      }
+      return (
+        <Selector
+          label={field.label}
+          description={field.description}
+          options={options}
+          value={textValue(value) || null}
+          onChange={(next: string | null) => onChange(next ?? undefined)}
+          htmlName={field.key}
+          hasSearch={options.length > 15}
+          hasClear
+          width="100%"
+          {...optionality}
+        />
+      )
+    }
     default: {
       const _exhaustive: never = field.type
       return _exhaustive
@@ -179,6 +296,7 @@ export function FormWidgetView({
   widget: FormWidgetModel
 }) {
   const fields = widget.dataset.fields
+  const widgets = useBoardStore((state) => state.document.widgets)
   const density = useBoardDensity()
   const [values, setValues] = useState<FormValues>(() =>
     initialValues(fields),
@@ -252,6 +370,8 @@ export function FormWidgetView({
               field={field}
               value={values[field.key]}
               defaultOptionality={defaultOptionality}
+              widgets={widgets}
+              ownerId={widget.id}
               onChange={(value) =>
                 setValues((current) => ({
                   ...current,
@@ -287,7 +407,9 @@ export function FormWidgetView({
               key={row._id}
               label={
                 fields
-                  .map((field) => formatCell(field, row))
+                  .map((field) =>
+                    formatCell(field, row, { widgets, ownerId: widget.id }),
+                  )
                   .filter(Boolean)
                   .join(' · ') || 'Empty submission'
               }

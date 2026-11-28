@@ -75,3 +75,48 @@ export function prepareChartData(
     return datum
   })
 }
+
+/**
+ * Why a chart cannot draw, in the words its empty state uses, or undefined
+ * when it can. Each cause is checked in order, so the message names the
+ * thing to fix first (spec 4.3).
+ */
+export function chartProblem(
+  widget: ChartWidget,
+  dataset: DataSet,
+): { title: string; description: string } | undefined {
+  if (dataset.fields.length === 0) {
+    return {
+      title: 'No fields yet',
+      description: 'Ask the agent to bind fields for this chart.',
+    }
+  }
+  const byKey = new Map(dataset.fields.map((field) => [field.key, field]))
+  const used = [widget.config.xField, ...widget.config.yFields]
+  for (const key of used) {
+    if (key.startsWith('_') || byKey.has(key)) continue
+    if (widget.config.aggregate === 'count' && key !== widget.config.xField) continue
+    return {
+      title: `This chart uses field ${key}, which no longer exists.`,
+      description: 'Ask the agent to point the chart at an existing field with update_widget.',
+    }
+  }
+  if (widget.config.aggregate !== 'count') {
+    for (const key of widget.config.yFields) {
+      const field = byKey.get(key)
+      if (field && field.type !== 'number') {
+        return {
+          title: `This chart needs a number field, but ${field.label} is ${field.type}.`,
+          description: 'Ask the agent to chart a number field, or to count rows instead.',
+        }
+      }
+    }
+  }
+  if (dataset.rows.length === 0) {
+    return {
+      title: 'No data yet',
+      description: 'Add rows to draw this chart.',
+    }
+  }
+  return undefined
+}

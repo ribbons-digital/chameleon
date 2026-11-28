@@ -1,6 +1,7 @@
 import { createRowId, createWidgetId } from '../model/ids'
 import { parseRowValues, validateValue } from '../model/fields'
 import { KANBAN_UNGROUPED, placeRowInColumn } from '../model/kanbanOrder'
+import { clearReferences, referenceContext, rowLabel } from '../model/references'
 import { autoPlace } from '../model/layout'
 import { LIMITS } from '../model/limits'
 import type {
@@ -253,6 +254,7 @@ export function humanAddRow(
   const parsed = parseRowValues(widget.dataset.fields, values, {
     index: 0,
     partial: false,
+    context: referenceContext(useBoardStore.getState().document.widgets, widgetId),
   })
   if (!parsed.ok) {
     return { ok: false, message: parsed.issues[0]?.issue ?? 'Invalid row.' }
@@ -309,7 +311,11 @@ export function updateCellAs(
   if (!widget || widget.type === 'note' || !widget.dataset) {
     return { ok: false, message: 'This widget has no dataset.' }
   }
-  const result = validateValue(field, value)
+  const result = validateValue(
+    field,
+    value,
+    referenceContext(useBoardStore.getState().document.widgets, widgetId),
+  )
   if (!result.ok) return { ok: false, message: result.message }
   const timestamp = now()
   mutate(
@@ -406,13 +412,56 @@ export function humanDeleteRow(widgetId: string, rowId: string): void {
       if (!target || target.type === 'note' || !target.dataset) return
       target.dataset.rows = target.dataset.rows.filter((candidate) => candidate._id !== rowId)
       stamp(target, 'human', now())
+      // Same change as the delete, so one undo restores the row and the references.
+      clearReferences(draft.widgets as Widget[], widgetId, new Set([rowId]))
     },
   )
 }
 
-export function formatCell(field: Field, row: Row): string {
-  const value = row[field.key]
+/**
+ * A cell value as a person reads it. `widgets` and `ownerId` let a reference
+ * show the target row's label instead of its id.
+ */
+export function formatCell(
+  field: Field,
+  row: Row,
+  board?: { widgets: readonly Widget[]; ownerId: string },
+): string {
+  return formatValue(field, row[field.key], board)
+}
+
+export function formatValue(
+  field: Field,
+  value: unknown,
+  board?: { widgets: readonly Widget[]; ownerId: string },
+): string {
   if (value === undefined || value === null || value === '') return ''
-  if (field.type === 'boolean') return value ? 'Yes' : 'No'
-  return String(value)
+  switch (field.type) {
+    case 'boolean':
+      return value ? 'Yes' : 'No'
+    case 'multi_select':
+      return Array.isArray(value) ? value.join(', ') : String(value)
+    case 'datetime': {
+      const date = new Date(String(value))
+      return Number.isNaN(date.getTime())
+        ? String(value)
+        : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    }
+    case 'reference': {
+      const ids = Array.isArray(value) ? value.map(String) : [String(value)]
+      if (!board) return ids.length === 1 ? '1 linked row' : `${ids.length} linked rows`
+      const targetId = field.target === 'self' ? board.ownerId : field.target
+      const target = board.widgets.find((widget) => widget.id === targetId)
+      if (!target?.dataset) return 'Source widget was removed'
+      const dataset = target.dataset
+      return ids
+        .map((id) => {
+          const row = dataset.rows.find((candidate) => candidate._id === id)
+          return row ? rowLabel(dataset.fields, row) : 'Deleted row'
+        })
+        .join(', ')
+    }
+    default:
+      return String(value)
+  }
 }

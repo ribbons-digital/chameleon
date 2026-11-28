@@ -8,25 +8,10 @@ import type {
 } from '../model/types'
 import { effectiveDataset } from '../store/selectors'
 import { useBoardStore } from '../store/boardStore'
-import { prepareChartData, type ChartDatum } from './chartData'
+import { chartProblem, prepareChartData, type ChartDatum } from './chartData'
 import { widgetStyles } from './styles'
 
 const ChartRenderer = lazy(() => import('./ChartRenderer'))
-
-function hasConfiguredFields(
-  widget: ChartWidgetModel,
-  dataset: DataSet,
-): boolean {
-  const known = new Set(dataset.fields.map((field) => field.key))
-  const hasX =
-    widget.config.xField.startsWith('_') ||
-    known.has(widget.config.xField)
-  const hasY =
-    widget.config.yFields.length > 0 &&
-    (widget.config.aggregate === 'count' ||
-      widget.config.yFields.every((key) => known.has(key)))
-  return hasX && hasY
-}
 
 function sortChartData(
   data: ChartDatum[],
@@ -72,18 +57,15 @@ export function ChartWidgetView({
     )
   }
 
-  const dataset = effectiveDataset(widget, widgets)
-  if (
-    !dataset ||
-    dataset.rows.length === 0 ||
-    !hasConfiguredFields(widget, dataset)
-  ) {
+  const dataset = effectiveDataset(widget, widgets) ?? { fields: [], rows: [] }
+  const problem = chartProblem(widget, dataset)
+  if (problem) {
     return (
       <EmptyState
         isCompact
         headingLevel={3}
-        title="No data yet"
-        description="Bind the configured fields and add rows to draw this chart."
+        title={problem.title}
+        description={problem.description}
       />
     )
   }
@@ -98,8 +80,8 @@ export function ChartWidgetView({
       <EmptyState
         isCompact
         headingLevel={3}
-        title="No data yet"
-        description="The configured fields have no chartable values."
+        title="Nothing to chart yet"
+        description={`None of the ${dataset.rows.length} ${dataset.rows.length === 1 ? 'row has' : 'rows have'} a value in the fields this chart uses.`}
       />
     )
   }

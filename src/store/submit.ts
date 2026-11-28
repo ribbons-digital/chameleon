@@ -2,6 +2,7 @@ import { parseRowValues, type RowIssue } from '../model/fields'
 import { createRowId } from '../model/ids'
 import { LIMITS } from '../model/limits'
 import { areLogCompanions } from '../model/logCompanions'
+import { referenceContext } from '../model/references'
 import type { Actor, DataSet, Row, Widget } from '../model/types'
 import { useBoardStore } from './boardStore'
 import { mutate } from './mutate'
@@ -99,10 +100,13 @@ export function appendRows(
 
   const parsedRows: Record<string, unknown>[] = []
   const issues: RowIssue[] = []
+  const widgets = useBoardStore.getState().document.widgets
+  const context = referenceContext(widgets, widget.id)
   for (const [index, values] of rows.entries()) {
     const parsed = parseRowValues(widget.dataset.fields, values, {
       index,
       partial: false,
+      context,
     })
     if (parsed.ok) {
       parsedRows.push(parsed.values)
@@ -164,7 +168,11 @@ export function appendRows(
           const parsed = parseRowValues(
             live.dataset.fields,
             pickSiblingValues(live.dataset.fields, values),
-            { index: 0, partial: false },
+            {
+              index: 0,
+              partial: false,
+              context: referenceContext(widgets, live.id),
+            },
           )
           if (!parsed.ok) continue
           live.dataset.rows.push(makeRow(parsed.values))

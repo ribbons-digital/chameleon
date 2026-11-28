@@ -7,7 +7,17 @@ import {
 } from 'immer'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { boardPersistStorage } from './persistStorage'
+import {
+  BOARD_STORAGE_KEY,
+  backUpUnreadableBoard,
+  boardPersistStorage,
+} from './persistStorage'
+import {
+  convertSavedBoard,
+  isSavedBoard,
+  SAVED_FORMAT_VERSION,
+  type SavedBoard,
+} from './savedFormat'
 import { LIMITS } from '../model/limits'
 import type {
   Actor,
@@ -19,7 +29,6 @@ import {
   createSampleDocument,
   createSampleWidgets,
   initialDocument,
-  migrateDocument,
 } from './migrateDocument'
 
 enablePatches()
@@ -78,10 +87,9 @@ function takePendingActCommand(seq: number): Command | undefined {
   return command
 }
 
-function commandPatchesAreSafe(command: Command): boolean {
-  return !command.inversePatches.some((patch) =>
-    patch.path.includes('content'),
-  )
+/** The empty board shown after a saved board could not be opened. */
+function emptySavedBoard(): SavedBoard {
+  return { document: structuredClone(initialDocument), commands: [] }
 }
 
 type BoardStore = {
@@ -282,20 +290,23 @@ export const useBoardStore = create<BoardStore>()(
       },
     }),
     {
-      name: 'chameleon-board-v1',
-      version: 3,
+      name: BOARD_STORAGE_KEY,
+      version: SAVED_FORMAT_VERSION,
       storage: createJSONStorage(() => boardPersistStorage()),
       partialize: ({ document, commands }) => ({ document, commands }),
-      migrate: (persisted) => {
-        const raw = (persisted ?? {}) as {
-          document?: unknown
-          commands?: Command[]
-        }
-        const commands = Array.isArray(raw.commands) ? raw.commands : []
-        return {
-          document: migrateDocument(raw.document),
-          commands: commands.filter(commandPatchesAreSafe),
-        }
+      // Runs only for a saved board of another version (spec 4.6).
+      migrate: (persisted, version) => {
+        const converted = convertSavedBoard(persisted, version)
+        if (converted) return converted
+        backUpUnreadableBoard()
+        return emptySavedBoard()
+      },
+      // Runs for every load, so a damaged version 4 board is caught too.
+      merge: (persisted, current) => {
+        if (persisted === undefined || persisted === null) return current
+        if (isSavedBoard(persisted)) return { ...current, ...persisted }
+        backUpUnreadableBoard()
+        return { ...current, ...emptySavedBoard() }
       },
     },
   ),

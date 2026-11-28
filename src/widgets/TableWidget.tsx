@@ -1,7 +1,12 @@
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
+import {
+  DateTimeInput,
+  type ISODateTimeString,
+} from '@astryxdesign/core/DateTimeInput'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { IconButton } from '@astryxdesign/core/IconButton'
+import { MultiSelector } from '@astryxdesign/core/MultiSelector'
 import { Selector } from '@astryxdesign/core/Selector'
 import { Table, proportional, useTableRowIndex } from '@astryxdesign/core/Table'
 import { Text } from '@astryxdesign/core/Text'
@@ -9,8 +14,10 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
 import type { TableColumn } from '@astryxdesign/core/Table'
 import { useState } from 'react'
+import { toLocalDateTime, withLocalOffset } from '../model/fields'
 import { LIMITS } from '../model/limits'
-import type { Field, Row, TableWidget } from '../model/types'
+import type { Field, Row, TableWidget, Widget } from '../model/types'
+import { useBoardStore } from '../store/boardStore'
 import {
   formatCell,
   humanAddBlankRow,
@@ -18,6 +25,7 @@ import {
   humanUpdateCell,
 } from '../store/human'
 import { useBoardDensity } from './density'
+import { referenceOptions } from './referenceOptions'
 import { widgetStyles } from './styles'
 
 type TableRow = Row & Record<string, unknown>
@@ -26,10 +34,12 @@ function CellEditor({
   widgetId,
   row,
   field,
+  widgets,
 }: {
   widgetId: string
   row: TableRow
   field: Field
+  widgets: readonly Widget[]
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -49,7 +59,7 @@ function CellEditor({
     )
   }
 
-  const display = formatCell(field, row)
+  const display = formatCell(field, row, { widgets, ownerId: widgetId })
 
   if (!editing) {
     return (
@@ -78,6 +88,70 @@ function CellEditor({
       return
     }
     close()
+  }
+
+  const status = error ? { type: 'error' as const, message: error } : undefined
+
+  if (field.type === 'multi_select' || (field.type === 'reference' && field.multiple)) {
+    return (
+      <MultiSelector
+        label={field.label}
+        isLabelHidden
+        size="sm"
+        width="100%"
+        options={
+          field.type === 'reference'
+            ? referenceOptions(field, widgets, widgetId)
+            : (field.options ?? []).map((option) => ({ value: option, label: option }))
+        }
+        value={Array.isArray(current) ? current.map(String) : []}
+        triggerDisplay="labels"
+        isDefaultOpen
+        status={status}
+        onChange={(next) => {
+          const result = humanUpdateCell(widgetId, row._id, field, next)
+          setError(result.ok ? undefined : result.message)
+        }}
+      />
+    )
+  }
+
+  if (field.type === 'reference') {
+    return (
+      <Selector
+        label={field.label}
+        isLabelHidden
+        size="sm"
+        width="100%"
+        options={referenceOptions(field, widgets, widgetId)}
+        value={typeof current === 'string' ? current : null}
+        hasClear
+        status={status}
+        onChange={(next: string | null) => commit(next ?? undefined)}
+      />
+    )
+  }
+
+  if (field.type === 'datetime') {
+    return (
+      <DateTimeInput
+        label={field.label}
+        isLabelHidden
+        size="sm"
+        width="100%"
+        hourFormat="24h"
+        value={
+          typeof current === 'string'
+            ? (toLocalDateTime(current) as ISODateTimeString)
+            : undefined
+        }
+        hasClear
+        status={status}
+        onChange={(next) =>
+          commit(next ? withLocalOffset(next) ?? next : undefined)
+        }
+      />
+    )
   }
 
   if (field.type === 'select') {
@@ -136,6 +210,7 @@ function CellEditor({
 
 export function TableWidgetView({ widget }: { widget: TableWidget }) {
   const density = useBoardDensity()
+  const widgets = useBoardStore((state) => state.document.widgets)
   const config = widget.config
   const fields = widget.dataset.fields
   const rows = widget.dataset.rows as TableRow[]
@@ -149,7 +224,7 @@ export function TableWidgetView({ widget }: { widget: TableWidget }) {
       header: field.label,
       width: proportional(1),
       renderCell: (item: TableRow) => (
-        <CellEditor widgetId={widget.id} row={item} field={field} />
+        <CellEditor widgetId={widget.id} row={item} field={field} widgets={widgets} />
       ),
     })),
     {
