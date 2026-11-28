@@ -112,8 +112,8 @@ async function hostCheck(page) {
     const ctx = document.modelContext
     return {
       userAgent: navigator.userAgent,
-      headerViaDocument: /15 tools via document/.test(text),
-      headerToolsReady: /15 tools ready/.test(text),
+      headerViaDocument: /22 tools via document/.test(text),
+      headerToolsReady: /22 tools ready/.test(text),
       banner: /WebMCP not detected/.test(text),
       hasDocumentContext: Boolean(ctx),
       methods: ctx

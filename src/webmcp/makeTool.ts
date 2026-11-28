@@ -30,6 +30,8 @@ export function makeTool<I>(def: {
   name: string
   description: string
   input: z.ZodType<I>
+  /** Runs on the raw arguments before the schema check, for a refusal with a better hint. */
+  precheck?: (raw: unknown) => ToolErr | undefined
   handler: (input: I) => ToolOk<object> | ToolErr
 }): RegisterableTool {
   const inputSchema = toDraft7Schema(def.input) as InputSchema
@@ -40,7 +42,10 @@ export function makeTool<I>(def: {
     async execute(raw) {
       const parsed = def.input.safeParse(raw ?? {})
       let result: ToolOk<object> | ToolErr
-      if (!parsed.success) {
+      const refused = def.precheck?.(raw)
+      if (refused) {
+        result = refused
+      } else if (!parsed.success) {
         result = err(
           'INVALID_INPUT',
           'Arguments failed schema validation.',

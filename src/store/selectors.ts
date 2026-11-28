@@ -1,6 +1,7 @@
 import { CHECKLIST_FIELDS } from '../model/fields'
 import { LIMITS } from '../model/limits'
 import { areLogCompanions } from '../model/logCompanions'
+import { summarizeView, type ViewSummary } from '../model/view'
 import type {
   ActivityEntry,
   BoardDocument,
@@ -112,6 +113,8 @@ export type WidgetSnapshot = {
   sampleRows?: Row[]
   mintedTools: string[]
   lastModified: { at: string; by: Widget['lastModifiedBy'] }
+  /** Composed views only: an outline of the tree. read_view returns the tree itself. */
+  view?: ViewSummary
 }
 
 export type UnfinishedWidget = {
@@ -125,7 +128,8 @@ export type UnfinishedWidget = {
 export function unfinishedWidgets(document: BoardDocument): UnfinishedWidget[] {
   const unfinished: UnfinishedWidget[] = []
   for (const widget of document.widgets) {
-    if (widget.type === 'note' || widget.type === 'chart') continue
+    // A composed view's work is its tree, which compose_view checks in full.
+    if (widget.type === 'note' || widget.type === 'chart' || widget.type === 'view') continue
     const dataset = effectiveDataset(widget, document.widgets)
     const rowCount = dataset?.rows.length ?? 0
     const fieldCount = dataset?.fields.length ?? 0
@@ -241,7 +245,13 @@ export function snapshot(
         type: widget.type,
         title: widget.title,
         position: widget.position,
-        config: widget.config,
+        // A view's tree is large; read_view returns it.
+        config:
+          widget.type === 'view'
+            ? (widget.config.description === undefined
+                ? {}
+                : { description: widget.config.description }) as Widget['config']
+            : widget.config,
         fields: widgetFields(widget, document.widgets),
         rowCount,
         mintedTools: document.mintedTools
@@ -249,6 +259,7 @@ export function snapshot(
           .map((tool) => tool.toolName),
         lastModified: { at: widget.updatedAt, by: widget.lastModifiedBy },
       }
+      if (widget.type === 'view') snapshotWidget.view = summarizeView(widget.config.tree)
       if (options.includeSampleRows) {
         snapshotWidget.sampleRows = dataset ? dataset.rows.slice(0, 3) : []
       }

@@ -335,14 +335,19 @@ const COLUMNS: CSSProperties = {
   overflowX: 'auto',
 }
 
+/** The narrowest a column gets, about 144 CSS pixels with the default tokens. */
+const COLUMN_MIN_WIDTH = 'calc(var(--spacing-12) * 3)'
+
 const COLUMN: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 'var(--spacing-2)',
   flexGrow: 1,
   flexShrink: 1,
-  flexBasis: 'var(--spacing-12)',
-  minWidth: 'var(--spacing-12)',
+  // Wide enough for a column name and its Add card button. On a phone the
+  // row of columns scrolls sideways instead of squeezing them, like a table.
+  flexBasis: COLUMN_MIN_WIDTH,
+  minWidth: COLUMN_MIN_WIDTH,
   minHeight: 0,
   padding: 'var(--spacing-2)',
   backgroundColor: 'var(--color-background-secondary)',

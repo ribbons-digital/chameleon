@@ -19,7 +19,7 @@ import { WidgetTitle } from './WidgetTitle'
 
 const typeColor: Record<
   Widget['type'],
-  'default' | 'blue' | 'teal' | 'purple' | 'gray' | 'green'
+  'default' | 'blue' | 'teal' | 'purple' | 'gray' | 'green' | 'pink'
 > = {
   note: 'blue',
   table: 'teal',
@@ -27,6 +27,7 @@ const typeColor: Record<
   checklist: 'green',
   chart: 'gray',
   form: 'default',
+  view: 'pink',
 }
 
 /** Reference fields of `widget` whose target widget no longer exists. */
@@ -67,7 +68,7 @@ export function WidgetShell({
               <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
                 <WidgetTitle widget={widget} />
                 <HStack gap={1} vAlign="center">
-                  {widget.type === 'form' &&
+                  {(widget.type === 'form' || widget.type === 'view') &&
                     mintedTools.map((record) => (
                       <Token
                         key={record.toolName}

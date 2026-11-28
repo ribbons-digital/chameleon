@@ -184,3 +184,26 @@ describe('collectFormSubmission', () => {
     })
   })
 })
+
+describe('messages people see when a submit fails', () => {
+  beforeEach(() => {
+    resetBoard(emptyBoard())
+  })
+
+  // The form showed "One or more rows failed field validation", and the
+  // field messages named keys such as "reading" instead of labels.
+  it('name each field by its label, not its key', async () => {
+    const added = await executeTool(addWidget, {
+      type: 'form',
+      title: 'Blood sugar log',
+      fields: logFields,
+    })
+    const result = submitFormValues(String(added.widgetId), { context: 'fasting' }, 'human')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.message).toBe('“Blood sugar” is required.')
+    expect(result.message).not.toContain('reading')
+    // The key stays in the details, for agents.
+    expect(result.details).toEqual([expect.objectContaining({ fieldKey: 'reading' })])
+  })
+})

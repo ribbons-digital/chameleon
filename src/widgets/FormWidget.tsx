@@ -206,7 +206,7 @@ export function FormWidgetView({
       <EmptyState
         isCompact
         headingLevel={3}
-        title="No columns yet"
+        title="No fields yet"
         description="Ask the agent to add the fields this form should ask for."
       />
     )

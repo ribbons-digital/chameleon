@@ -27,9 +27,10 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { TimeInput } from '@ui-sdk/react/time-input'
-import { useEffect, useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { Actor } from '../model/types'
 import { actorFromSource } from './source'
+import { useIds } from './useIds'
 import { boxProps } from './inputBox'
 import { BARE_BUTTON, calendarDay, INPUT_TEXT, POPUP, popupItem } from './styles'
 
@@ -59,7 +60,7 @@ export type FieldLook = {
 /** Runs with the new value and who asked: `agent` for an `act` step, else `human`. */
 type OnChange<T> = (value: T, actor: Actor) => void
 
-function FieldFrame({
+export function FieldFrame({
   look,
   inputId,
   labelId,
@@ -86,10 +87,6 @@ function FieldFrame({
       {children}
     </Field>
   )
-}
-
-function useIds() {
-  return { inputId: useId(), labelId: useId() }
 }
 
 export function TextField({
@@ -258,7 +255,8 @@ export function SelectField({
       ) : (
         <Select
           items={choices}
-          value={(value as string | undefined) ?? null}
+          // No value means the "None" choice, when the list has one.
+          value={(value as string | undefined) ?? (choices.some((choice) => choice.value === '') ? '' : null)}
           placeholder={placeholder}
           controller={controller}
           virtualFocus={isDefaultOpen}

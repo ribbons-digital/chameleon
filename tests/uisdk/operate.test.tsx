@@ -85,20 +85,28 @@ afterEach(() => {
 describe('operate tools registration', () => {
   beforeEach(() => resetBootForTests())
 
-  it('registers the 15 static tools and the 3 operate tools on load', async () => {
+  it('registers the 15 static tools, the 4 view tools, and the 3 operate tools on load', async () => {
     const context = new FakeModelContext()
     const registry = new ToolRegistry(context)
     await bootWebmcp(registry)
-    expect(registry.size).toBe(18)
+    expect(registry.size).toBe(22)
     expect([...context.tools.keys()]).toEqual(
-      expect.arrayContaining(['snapshot', 'query', 'act']),
+      expect.arrayContaining([
+        'compose_view',
+        'edit_view',
+        'read_view',
+        'describe_catalog',
+        'snapshot',
+        'query',
+        'act',
+      ]),
     )
   })
 
   it('keeps the string-schema fallback for the operate tools', async () => {
     const registry = new ToolRegistry(new StringSchemaModelContext())
     await bootWebmcp(registry)
-    expect(registry.size).toBe(18)
+    expect(registry.size).toBe(22)
     expect(registry.schemaEncoding).toBe('string')
   })
 

@@ -10,7 +10,9 @@ import type {
   BoardDocument,
   Field,
   MintedToolRecord,
+  Widget,
 } from '../model/types'
+import { hasCreatingSubmit } from '../model/view'
 import { appendRows } from '../store/submit'
 import { useBoardStore } from '../store/boardStore'
 import { makeTool } from './makeTool'
@@ -18,10 +20,11 @@ import type { RegisterableTool } from './modelContext'
 import { queueMintedSync } from './mintedSync'
 import { ToolRegistry } from './registry'
 import { err, ok } from './result'
-import { OPERATE_TOOL_NAMES, STATIC_TOOL_NAMES } from './staticToolNames'
+import { OPERATE_TOOL_NAMES, STATIC_TOOL_NAMES, VIEW_TOOL_NAMES } from './staticToolNames'
 
 export const RESERVED_TOOL_NAMES = new Set<string>([
   ...STATIC_TOOL_NAMES,
+  ...VIEW_TOOL_NAMES,
   ...OPERATE_TOOL_NAMES,
   'undo',
   'redo',
@@ -135,10 +138,10 @@ export function makeMintedTool(
           `No widget has id "${record.widgetId}".`,
         )
       }
-      if (widget.type !== 'form') {
+      if (!canMint(widget)) {
         return err(
           'WRONG_WIDGET_TYPE',
-          `Widget "${widget.title}" is not a form.`,
+          `Widget "${widget.title}" is not a form or a view with a submit.`,
         )
       }
       const added = appendRows(
@@ -157,6 +160,12 @@ export function makeMintedTool(
       })
     },
   })
+}
+
+/** A form, or a composed view whose submit adds rows (spec 6.3). */
+export function canMint(widget: Widget): widget is Extract<Widget, { type: 'form' | 'view' }> {
+  if (widget.type === 'form') return true
+  return widget.type === 'view' && hasCreatingSubmit(widget.config.tree)
 }
 
 const managedNames = new WeakMap<ToolRegistry, Set<string>>()
@@ -191,13 +200,14 @@ function mintedDefinitions(document: BoardDocument): {
       (candidate) => candidate.id === record.widgetId,
     )
     const fieldsAreValid =
-      widget?.type === 'form' &&
+      widget !== undefined &&
+      canMint(widget) &&
       widget.dataset.fields.length > 0 &&
       widget.dataset.fields.every(
         (field) => fieldSchema.safeParse(field).success,
       ) &&
       uniqueFieldKeys(widget.dataset.fields) === undefined
-    if (!widget || widget.type !== 'form' || !fieldsAreValid) {
+    if (!widget || !canMint(widget) || !fieldsAreValid) {
       dropped.push(record.toolName)
       console.info(
         `[chameleon] Dropped tool "${record.toolName}" because its form is unavailable.`,
@@ -264,10 +274,11 @@ export async function syncMintedRegistry(
 
 function mintedSignature(document: BoardDocument): string {
   const forms = document.widgets
-    .filter((widget) => widget.type === 'form')
+    .filter((widget) => widget.type === 'form' || widget.type === 'view')
     .map((widget) => ({
       id: widget.id,
-      fields: widget.dataset.fields,
+      fields: widget.dataset?.fields,
+      mints: canMint(widget),
     }))
   return JSON.stringify({ mintedTools: document.mintedTools, forms })
 }

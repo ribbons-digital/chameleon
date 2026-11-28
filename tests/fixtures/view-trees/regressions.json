@@ -1,0 +1,66 @@
+[
+  {
+    "name": "a submit outside the last step is refused",
+    "ok": false,
+    "code": "INVALID_CONFIG",
+    "path": "tree.children[0].children[0]",
+    "tree": {
+      "kind": "steps",
+      "props": { "labels": ["One", "Two"] },
+      "children": [
+        { "kind": "stack", "children": [{ "kind": "submit" }] },
+        { "kind": "text_input", "props": { "field": "name" } }
+      ]
+    }
+  },
+  {
+    "name": "steps inside steps are refused",
+    "ok": false,
+    "code": "INVALID_CONFIG",
+    "path": "tree.children[0]",
+    "tree": {
+      "kind": "steps",
+      "props": { "labels": ["One", "Two"] },
+      "children": [
+        {
+          "kind": "steps",
+          "props": { "labels": ["A", "B"] },
+          "children": [{ "kind": "separator" }, { "kind": "submit" }]
+        },
+        { "kind": "submit" }
+      ]
+    }
+  },
+  {
+    "name": "a toolbar holding a text input is refused at the child kind",
+    "ok": false,
+    "code": "INVALID_CONFIG",
+    "path": "tree.children[0].children[0].kind",
+    "tree": {
+      "kind": "stack",
+      "children": [
+        { "kind": "toolbar", "children": [{ "kind": "text_input", "props": { "field": "name" } }] },
+        { "kind": "submit" }
+      ]
+    }
+  },
+  {
+    "name": "an input with no submit is refused",
+    "ok": false,
+    "code": "INVALID_CONFIG",
+    "path": "tree.children[0]",
+    "tree": { "kind": "stack", "children": [{ "kind": "text_input", "props": { "field": "name" } }] }
+  },
+  {
+    "name": "tabs with one label per child are accepted",
+    "ok": true,
+    "tree": {
+      "kind": "tabs",
+      "props": { "labels": ["Details", "Notes"] },
+      "children": [
+        { "kind": "stack", "children": [{ "kind": "text_input", "props": { "field": "name" } }, { "kind": "submit" }] },
+        { "kind": "textarea", "props": { "field": "name" } }
+      ]
+    }
+  }
+]

@@ -25,6 +25,13 @@ import {
 export const OPERATE_DESCRIPTION_SUFFIX =
   ' Call describe_current_state first. Use this to use controls inside widgets; use the static and view tools to create or restructure widgets.'
 
+/**
+ * Agents guessed action names (`check` for `setChecked`). Each control in
+ * snapshot or query lists its real action names, so act says to read them.
+ */
+export const ACT_NAMES_NOTE =
+  ' Read each control\'s action names from snapshot or query before you call act (for example setValue, setChecked, press, next). Do not guess them; an unknown action name fails.'
+
 const ActExtras = z.object({
   rationale: Rationale,
   expectedStateVersion: ExpectedStateVersion,
@@ -132,7 +139,7 @@ function makeOperateTool(name: OperateToolName): RegisterableTool {
     readOnlyHint: name === 'snapshot',
     untrustedContentHint: true,
   }
-  const description = `${base.description}${OPERATE_DESCRIPTION_SUFFIX}`
+  const description = `${base.description}${OPERATE_DESCRIPTION_SUFFIX}${name === 'act' ? ACT_NAMES_NOTE : ''}`
 
   if (name === 'act') {
     return {

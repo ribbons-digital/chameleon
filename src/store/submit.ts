@@ -198,7 +198,7 @@ export function submitFormValues(
   const widget = findWidget(widgetId)
   // Actor `agent` comes only from the form's UI SDK submit button during an
   // `act` step, so the row joins the act group.
-  return appendRows(
+  const result = appendRows(
     widgetId,
     [values],
     actor,
@@ -206,4 +206,10 @@ export function submitFormValues(
     undefined,
     actor === 'agent',
   )
+  if (!result.ok && result.code === 'INVALID_ROWS' && Array.isArray(result.details)) {
+    // People see the field labels, not the generic tool message.
+    const issues = result.details as RowIssue[]
+    return { ...result, message: issues.map((issue) => issue.issue).join(' ') }
+  }
+  return result
 }

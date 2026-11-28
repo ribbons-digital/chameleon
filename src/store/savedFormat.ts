@@ -4,7 +4,8 @@ import { migrateDocument } from './migrateDocument'
 
 /**
  * The saved board format. Version 4 adds the five field types (time,
- * datetime, multi_select, color, reference). A version 3 board is already a
+ * datetime, multi_select, color, reference) and the composed view widget
+ * type (`view`). A version 3 board is already a
  * valid version 4 board, so conversion only checks its shape and keeps every
  * widget, row, minted tool, and log entry as it is.
  */
@@ -22,7 +23,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isString: Check = (value) => typeof value === 'string'
 const isNumber: Check = (value) => typeof value === 'number' && Number.isFinite(value)
 
-const WIDGET_TYPES = new Set(['table', 'kanban', 'checklist', 'chart', 'note', 'form'])
+const WIDGET_TYPES = new Set(['table', 'kanban', 'checklist', 'chart', 'note', 'form', 'view'])
 const KNOWN_FIELD_TYPES = new Set<string>(FIELD_TYPES)
 
 function isPosition(value: unknown): boolean {
@@ -39,6 +40,17 @@ function isField(value: unknown): boolean {
   )
 }
 
+/** A view node: an id, a kind, props, and children that are nodes too. */
+function isViewNode(value: unknown, depth = 0): boolean {
+  if (!isObject(value) || depth > 64) return false
+  if (!isString(value.id) || !isString(value.kind) || !isObject(value.props)) return false
+  return (
+    value.children === undefined ||
+    (Array.isArray(value.children) &&
+      value.children.every((child) => isViewNode(child, depth + 1)))
+  )
+}
+
 function isRow(value: unknown): boolean {
   return isObject(value) && isString(value._id)
 }
@@ -49,6 +61,7 @@ function isWidget(value: unknown): boolean {
   if (typeof value.type !== 'string' || !WIDGET_TYPES.has(value.type)) return false
   if (!isPosition(value.position) || !isObject(value.config)) return false
   if (value.type === 'note') return value.dataset === null || value.dataset === undefined
+  if (value.type === 'view' && !isViewNode(value.config.tree)) return false
   const dataset = value.dataset
   return (
     isObject(dataset) &&

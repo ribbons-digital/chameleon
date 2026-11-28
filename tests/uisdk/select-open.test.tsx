@@ -53,3 +53,33 @@ describe('SelectField that opens on its own', () => {
     expect(highlighted()).toEqual(['Yes'])
   })
 })
+
+describe('SelectField with no value', () => {
+  // A table choice cell with no value showed "None" with no check mark,
+  // because the empty value never matched the "None" choice.
+  it('marks "None" as the chosen choice', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(
+        <SelectField
+          label="Tier for Acme"
+          isLabelHidden
+          isDefaultOpen
+          choices={[
+            { value: '', label: 'None' },
+            { value: 'Gold', label: 'Gold' },
+          ]}
+          value={undefined}
+          onValueChange={() => {}}
+        />,
+      )
+    })
+
+    const selected = [...document.querySelectorAll('[role="option"]')]
+      .filter((option) => option.getAttribute('aria-selected') === 'true')
+      .map((option) => option.textContent)
+    expect(selected).toEqual(['None'])
+  })
+})

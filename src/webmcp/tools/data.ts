@@ -8,7 +8,8 @@ import {
   clearReferences,
   referenceContext,
 } from '../../model/references'
-import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, Widget } from '../../model/types'
+import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, ViewConfig, Widget } from '../../model/types'
+import { brokenViewNodes } from '../../model/view'
 import { renameConfigKeys, validateConfig } from '../../model/widgets'
 import { useBoardStore } from '../../store/boardStore'
 import { mutate } from '../../store/mutate'
@@ -107,6 +108,9 @@ function assignBoundConfig(
     case 'form':
       widget.config = config as FormConfig
       return
+    case 'view':
+      widget.config = config as ViewConfig
+      return
     default: {
       const _exhaustive: never = widget
       return _exhaustive
@@ -167,7 +171,7 @@ function readRenames(
 export const bindData = makeTool({
   name: 'bind_data',
   description:
-    'Defines or replaces fields for a table, kanban, chart, or form; it never inserts rows. To rename a field, give the new key with renamedFrom set to the old key: values move, and charts, config, and the minted tool follow. Without renamedFrom, a missing key is a removed field and its values drop. Removing a field, or changing its type, that another widget uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys and text|number|date|select|boolean|url|time|datetime|multi_select|color|reference types; select and multi_select need options; reference needs target.',
+    'Defines or replaces fields for a table, kanban, chart, form, or composed view; it never inserts rows. To rename a field, give the new key with renamedFrom set to the old key: values move, and charts, config, and the minted tool follow. Without renamedFrom, a missing key is a removed field and its values drop. Removing a field, or changing its type, that another widget or a view node uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys and text|number|date|select|boolean|url|time|datetime|multi_select|color|reference types; select and multi_select need options; reference needs target.',
   input: BindDataInput,
   handler: (input) => {
     const widget = findWidget(input.widgetId)
@@ -209,6 +213,24 @@ export const bindData = makeTool({
     const ownConfig = ownConfigFollows
       ? renameConfigKeys(widget.type, widget.config, forward)
       : widget.config
+    // A view's own nodes depend on its fields like another widget would (spec 4.3).
+    if (widget.type === 'view') {
+      const nodes = brokenViewNodes(widget.config.tree, previous, fields, forward)
+      if (nodes.length > 0) {
+        return err(
+          'FIELD_IN_USE',
+          `View nodes in “${widget.title}” still use ${[...new Set(nodes.flatMap((node) => node.uses))].map((key) => `"${key}"`).join(', ')}. ${nodes[0].message}`,
+          {
+            dependents: nodes.map((node) => ({
+              widgetId: widget.id,
+              widgetTitle: widget.title,
+              nodeId: node.nodeId,
+              uses: node.uses,
+            })),
+          },
+        )
+      }
+    }
     const validated = validateConfig(widget.type, ownConfig, fields)
     if ('error' in validated) {
       return err(validated.error.code, validated.error.message, validated.error.details)
@@ -274,7 +296,9 @@ export const bindData = makeTool({
     )
 
     const next =
-      widget.type === 'form'
+      widget.type === 'view'
+        ? 'Fields updated. Inputs follow renamed fields. Use edit_view to add inputs for new fields.'
+        : widget.type === 'form'
         ? `REQUIRED next call: create_form_tool on ${input.widgetId}. add_rows does not mint a tool.`
         : widget.type === 'table' && isRepeatedLogTitle(widget.title)
           ? `This is a repeated log. REQUIRED next: add_widget type=form with these fields, then create_form_tool. add_rows on this table does not mint a tool.`

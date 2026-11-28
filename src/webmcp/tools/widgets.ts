@@ -20,7 +20,7 @@ import {
   unfinishedWidgets,
 } from '../../store/selectors'
 import { makeTool } from '../makeTool'
-import { err, ok } from '../result'
+import { err, errWithHint, ok } from '../result'
 import {
   MutationFields,
   Position,
@@ -109,8 +109,20 @@ export function nextAfterAdd(args: {
   }
 }
 
+/** add_widget keeps its six types; a composed view comes from compose_view (spec 6.3). */
+function refuseView(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || (raw as { type?: unknown }).type !== 'view') return undefined
+  return errWithHint(
+    'INVALID_INPUT',
+    'add_widget does not make composed views.',
+    'Use compose_view to build a composed view from catalog nodes. Call describe_catalog first for the node kinds.',
+    { type: 'view' },
+  )
+}
+
 export const addWidget = makeTool({
   name: 'add_widget',
+  precheck: refuseView,
   description:
     'Creates one widget and returns widgetId plus required next. Repeated logs (blood sugar, applications) must be type=form, then create_form_tool. Pipeline/status board: kanban with a select groupByField, never table. Bind omitted fields for table, kanban, chart, or form. Checklist: skip bind_data, then add_rows with text/done/due/note. Notes: config.markdown only. "No rows yet" / "No items yet" means unfinished. Omit position to auto-place.',
   input: AddWidgetInput,
@@ -241,7 +253,30 @@ export const updateWidget = makeTool({
 
     const document = useBoardStore.getState().document
     let nextConfig: WidgetConfig | undefined
-    if (input.config) {
+    if (input.config && widget.type === 'view') {
+      // A view's config is its description and its tree; the tree changes only through edit_view.
+      if ('tree' in input.config) {
+        return errWithHint(
+          'INVALID_CONFIG',
+          "update_widget does not change a view's tree.",
+          'Use edit_view to change the tree of a composed view, or read_view to see it.',
+          { path: 'config.tree' },
+        )
+      }
+      const unknown = Object.keys(input.config).filter((key) => key !== 'description')
+      const description = input.config.description
+      if (unknown.length > 0 || (description !== null && description !== undefined && (typeof description !== 'string' || description.length > 300))) {
+        return err(
+          'INVALID_CONFIG',
+          unknown.length > 0
+            ? `A view's config has only description, not ${unknown.join(', ')}.`
+            : 'description must be text of 300 characters or fewer.',
+          { path: unknown.length > 0 ? `config.${unknown[0]}` : 'config.description' },
+        )
+      }
+      const { description: _old, ...rest } = widget.config
+      nextConfig = typeof description === 'string' ? { ...rest, description } : rest
+    } else if (input.config) {
       const merged = mergeConfig(widget.config, input.config)
       const validated = validateConfig(
         widget.type,

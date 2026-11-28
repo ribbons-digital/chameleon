@@ -14,4 +14,8 @@ export const LIMITS = {
   maxWidgetW: 12,
   minWidgetH: 2,
   maxWidgetH: 20,
+  nodesPerView: 150,
+  viewDepth: 8,
+  stepsPerSteps: 5,
+  editViewSteps: 50,
 } as const

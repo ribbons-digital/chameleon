@@ -6,9 +6,8 @@ import type {
   GridPosition,
   Row,
   Widget,
-  WidgetType,
 } from '../model/types'
-import { createWidget, defaultConfig, defaultDataset } from '../model/widgets'
+import { createWidget, defaultConfig, defaultDataset, type DefaultConfigType } from '../model/widgets'
 
 const now = () => '2026-08-28T00:00:00.000Z'
 
@@ -117,7 +116,8 @@ function asActor(value: unknown): Actor {
   return value === 'human' ? 'human' : 'agent'
 }
 
-function asWidgetType(value: unknown): WidgetType {
+/** Legacy boards come from before composed views, so a view never appears here. */
+function asWidgetType(value: unknown): DefaultConfigType {
   if (
     value === 'table' ||
     value === 'kanban' ||

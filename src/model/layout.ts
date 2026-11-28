@@ -8,6 +8,7 @@ export const DEFAULT_WIDGET_SIZE: Record<WidgetType, { w: number; h: number }> =
   chart: { w: 6, h: 6 },
   note: { w: 5, h: 5 },
   form: { w: 4, h: 8 },
+  view: { w: 6, h: 10 },
 }
 
 export function clampPosition(position: GridPosition): GridPosition {

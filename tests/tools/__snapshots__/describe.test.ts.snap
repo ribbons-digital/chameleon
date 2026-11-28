@@ -19,6 +19,14 @@ exports[`describe_current_state > matches a stable snapshot of the empty board 1
   "humanEditsSinceLastDescribe": 0,
   "mintedTools": [],
   "ok": true,
+  "operate": {
+    "note": "snapshot, query, and act use the controls inside widgets, as a person would: fill fields, check items, move cards, press buttons. Read action names from snapshot or query before act. Use the static and view tools to create or restructure widgets.",
+    "tools": [
+      "snapshot",
+      "query",
+      "act",
+    ],
+  },
   "recentActivity": [],
   "stateVersion": 0,
   "unfinished": [],

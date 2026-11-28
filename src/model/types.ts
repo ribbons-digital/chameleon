@@ -9,6 +9,7 @@ export type WidgetType =
   | 'chart'
   | 'note'
   | 'form'
+  | 'view'
 
 export type FieldType =
   | 'text'
@@ -107,6 +108,23 @@ export type FormConfig = {
   showRecentSubmissions: number
 }
 
+/** One element of a composed view's tree (spec 4.4). */
+export type ViewNode = {
+  /** "n_" + nanoid(8), stable for the node's life. */
+  id: string
+  /** One of the catalog kinds (src/model/view.ts). */
+  kind: string
+  props: Record<string, unknown>
+  /** Only for kinds that take children. */
+  children?: ViewNode[]
+}
+
+export type ViewConfig = {
+  tree: ViewNode
+  /** Up to 300 characters, shown under the title. */
+  description?: string
+}
+
 export type WidgetConfig =
   | TableConfig
   | KanbanConfig
@@ -114,6 +132,7 @@ export type WidgetConfig =
   | ChartConfig
   | NoteConfig
   | FormConfig
+  | ViewConfig
 
 type WidgetBase = {
   id: string
@@ -160,6 +179,13 @@ export type FormWidget = WidgetBase & {
   dataset: DataSet
 }
 
+/** A composed view: a widget whose content is a tree of catalog nodes. */
+export type ViewWidget = WidgetBase & {
+  type: 'view'
+  config: ViewConfig
+  dataset: DataSet
+}
+
 export type Widget =
   | TableWidget
   | KanbanWidget
@@ -167,6 +193,7 @@ export type Widget =
   | ChartWidget
   | NoteWidget
   | FormWidget
+  | ViewWidget
 
 export type MintedToolRecord = {
   toolName: string

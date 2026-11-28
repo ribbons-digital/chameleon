@@ -383,7 +383,7 @@ export function updateCellsAs(
   for (const change of changes) {
     const result = validateValue(change.field, change.value, context)
     if (!result.ok) {
-      return { ok: false, message: `${change.field.label}: ${result.message}` }
+      return { ok: false, message: result.message }
     }
     checked.push({ rowId: change.rowId, key: change.field.key, value: result.value })
   }

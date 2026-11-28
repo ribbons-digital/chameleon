@@ -11,6 +11,7 @@ export type ErrorCode =
   | 'NO_FIELDS_BOUND'
   | 'FIELD_NOT_FOUND'
   | 'FIELD_IN_USE'
+  | 'NODE_NOT_FOUND'
   | 'NAME_TAKEN'
   | 'RESERVED_NAME'
   | 'NO_CHANGES'
@@ -40,6 +41,8 @@ export const ERROR_HINTS: Record<ErrorCode, string> = {
     'Config names a field key that is not in this widget schema. Call describe_current_state, then retry with a listed key.',
   FIELD_IN_USE:
     'Another widget or view node uses this. Update or remove the dependents listed in details first, or use renamedFrom to rename a field.',
+  NODE_NOT_FOUND:
+    'No node in this view has this id. Call read_view and use a node id from its tree.',
   NAME_TAKEN:
     'A tool with this name already exists. Pick a more specific name, or call remove_minted_tool first if you own it.',
   RESERVED_NAME:
@@ -106,6 +109,18 @@ export function err(
   if (details !== undefined) {
     result.error.details = details
   }
+  return result
+}
+
+/** An error whose hint fits this one case better than the code's fixed hint. */
+export function errWithHint(
+  code: ErrorCode,
+  message: string,
+  hint: string,
+  details?: unknown,
+): ToolErr {
+  const result = err(code, message, details)
+  result.error.hint = hint
   return result
 }
 

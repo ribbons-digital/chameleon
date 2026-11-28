@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { LIMITS } from '../../model/limits'
+import { hasCreatingSubmit } from '../../model/view'
 import { useBoardStore } from '../../store/boardStore'
 import { mutate } from '../../store/mutate'
 import {
@@ -21,7 +22,7 @@ const ToolName = z
 export const CreateFormToolInput = z
   .object({
     widgetId: WidgetId.describe(
-      'Must be a form widget with at least one bound field.',
+      'A form widget, or a composed view with a submit node, with at least one bound field.',
     ),
     toolName: ToolName,
     description: z
@@ -45,7 +46,7 @@ export const RemoveMintedToolInput = z
 export const createFormTool = makeTool({
   name: 'create_form_tool',
   description:
-    'Mints a persistent tool from a form widget. REQUIRED after you add a form for repeated entries such as blood sugar; add_rows does not mint and is not a substitute. Name it verb_noun such as log_blood_sugar. The schema mirrors current fields and remints when they change. Each call appends one validated row. Survives reload until the form is deleted or remove_minted_tool is called. Returns the generated input schema.',
+    'Mints a persistent tool from a form widget, or from a composed view that has a submit node. REQUIRED after you add a form for repeated entries such as blood sugar; add_rows does not mint and is not a substitute. For a view, the input comes from the view\'s fields, and one call adds one row, like its submit. Name it verb_noun such as log_blood_sugar. The schema mirrors current fields and remints when they change. Each call appends one validated row. Survives reload until the form is deleted or remove_minted_tool is called. Returns the generated input schema.',
   input: CreateFormToolInput,
   handler: (input) => {
     const state = useBoardStore.getState()
@@ -79,16 +80,22 @@ export const createFormTool = makeTool({
     if (!widget) {
       return err('WIDGET_NOT_FOUND', `No widget has id "${input.widgetId}".`)
     }
-    if (widget.type !== 'form') {
+    if (widget.type !== 'form' && widget.type !== 'view') {
       return err(
         'WRONG_WIDGET_TYPE',
-        `Widget "${widget.title}" is not a form. Only form widgets can mint tools.`,
+        `Widget "${widget.title}" is not a form. Only forms and composed views with a submit can mint tools.`,
+      )
+    }
+    if (widget.type === 'view' && !hasCreatingSubmit(widget.config.tree)) {
+      return err(
+        'WRONG_WIDGET_TYPE',
+        `View "${widget.title}" has no submit node, so it does not add rows. Add a submit with edit_view first.`,
       )
     }
     if (widget.dataset.fields.length === 0) {
       return err(
         'NO_FIELDS_BOUND',
-        `Form "${widget.title}" has no field schema yet.`,
+        `"${widget.title}" has no field schema yet.`,
       )
     }
     if (state.document.mintedTools.length >= LIMITS.mintedTools) {

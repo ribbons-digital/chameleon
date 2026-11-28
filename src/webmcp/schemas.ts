@@ -45,5 +45,5 @@ export const Position = z
 export const WidgetTypeEnum = z
   .enum(['table', 'kanban', 'checklist', 'chart', 'note', 'form'])
   .describe(
-    'table = flat records; kanban = pipeline/status board (needs a select groupByField); checklist = todos via add_rows; note = markdown prose only, not data; chart and form also exist.',
+    'table = flat records; kanban = pipeline/status board (needs a select groupByField); checklist = todos via add_rows; note = markdown prose only, not data; chart and form also exist. For a multi-step form, tabs, or other layouts, use compose_view instead.',
   )

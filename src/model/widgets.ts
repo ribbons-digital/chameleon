@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CHECKLIST_FIELDS, fieldsByKey } from './fields'
 import { LIMITS } from './limits'
+import { renameTreeFields, validateTree } from './view'
 import type {
   Actor,
   ChartConfig,
@@ -18,6 +19,8 @@ import type {
   NoteWidget,
   TableConfig,
   TableWidget,
+  ViewConfig,
+  ViewWidget,
   Widget,
   WidgetConfig,
   WidgetType,
@@ -78,6 +81,14 @@ export const formConfigSchema = z
   })
   .strict()
 
+/** A composed view's config. The tree is checked by `validateTree` (src/model/view.ts). */
+export const viewConfigSchema = z
+  .object({
+    tree: z.unknown(),
+    description: z.string().max(300).optional(),
+  })
+  .strict()
+
 export const configSchemas = {
   table: tableConfigSchema,
   kanban: kanbanConfigSchema,
@@ -85,6 +96,7 @@ export const configSchemas = {
   chart: chartConfigSchema,
   note: noteConfigSchema,
   form: formConfigSchema,
+  view: viewConfigSchema,
 } as const
 
 export type ConfigIssue = {
@@ -93,7 +105,10 @@ export type ConfigIssue = {
   details?: unknown
 }
 
-const defaultConfigs: Record<WidgetType, WidgetConfig> = {
+/** Widget types with a default config. A composed view always starts from its tree. */
+export type DefaultConfigType = Exclude<WidgetType, 'view'>
+
+const defaultConfigs: Record<DefaultConfigType, WidgetConfig> = {
   table: { rowNumbers: false },
   kanban: {
     groupByField: 'status',
@@ -115,7 +130,7 @@ const defaultConfigs: Record<WidgetType, WidgetConfig> = {
   form: { submitLabel: 'Add entry', showRecentSubmissions: 3 },
 }
 
-export function defaultConfig(type: WidgetType): WidgetConfig {
+export function defaultConfig(type: DefaultConfigType): WidgetConfig {
   return structuredClone(defaultConfigs[type])
 }
 
@@ -151,6 +166,8 @@ function referencedKeys(type: WidgetType, config: WidgetConfig): string[] {
     case 'checklist':
     case 'note':
     case 'form':
+    // A view's inputs are checked by `checkTree`, which also names the node.
+    case 'view':
       return []
     default: {
       const _exhaustive: never = type
@@ -195,6 +212,10 @@ export function renameConfigKeys(
         yFields: chart.yFields.map(rename),
       }
     }
+    case 'view': {
+      const view = config as ViewConfig
+      return { ...view, tree: renameTreeFields(view.tree, renames) }
+    }
     case 'checklist':
     case 'note':
     case 'form':
@@ -226,8 +247,28 @@ export function validateConfig(
     }
   }
 
-  const next = parsed.data
+  const next = parsed.data as WidgetConfig
   const knownFields = fields ?? []
+
+  if (type === 'view') {
+    const view = next as { tree: unknown; description?: string }
+    const checked = validateTree(view.tree, knownFields)
+    if (!checked.ok) {
+      const { issue } = checked
+      return {
+        error: {
+          code: issue.code,
+          message: issue.message,
+          details: {
+            path: issue.path,
+            ...(issue.nodeId ? { nodeId: issue.nodeId } : {}),
+            ...(issue.expected ? { expected: issue.expected } : {}),
+          },
+        },
+      }
+    }
+    return { config: { ...view, tree: checked.tree } as ViewConfig }
+  }
 
   if (type === 'kanban' && knownFields.length > 0) {
     const kanban = next as KanbanConfig
@@ -379,6 +420,13 @@ export function createWidget(input: {
         config: input.config as FormConfig,
         dataset: input.dataset ?? { fields: [], rows: [] },
       } satisfies FormWidget
+    case 'view':
+      return {
+        ...input,
+        type: 'view',
+        config: input.config as ViewConfig,
+        dataset: input.dataset ?? { fields: [], rows: [] },
+      } satisfies ViewWidget
     default: {
       const _exhaustive: never = input.type
       return _exhaustive

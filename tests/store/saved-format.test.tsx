@@ -12,7 +12,10 @@ import {
   getLoadIssue,
 } from '../../src/store/persistStorage'
 import { SAVED_FORMAT_VERSION } from '../../src/store/savedFormat'
+import { submitFormValues } from '../../src/store/submit'
 import { makeMintedTool } from '../../src/webmcp/minted'
+import { createFormTool } from '../../src/webmcp/tools/mint'
+import { composeView } from '../../src/webmcp/tools/view'
 import { executeTool } from '../helpers'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -81,6 +84,59 @@ describe('version 3 boards convert to version 4 unchanged', () => {
     await loadSaved(saved)
     expect(current()).toEqual(expected)
     expect(getLoadIssue()).toBeUndefined()
+  })
+})
+
+describe('a saved board with a composed view', () => {
+  it('survives a reload with its tree, fields, rows, and minted tool', async () => {
+    localStorage.clear()
+    useBoardStore.setState({ document: structuredClone(initialDocument), commands: [] })
+    useBoardStore.setState((state) => ({ document: { ...state.document, widgets: [] } }))
+    const composed = await executeTool(composeView, {
+      title: 'Client onboarding',
+      fields: [
+        { key: 'name', label: 'Client name', type: 'text', required: true },
+        { key: 'tier', label: 'Tier', type: 'select', options: ['Gold', 'Silver'] },
+      ],
+      tree: {
+        kind: 'tabs',
+        props: { labels: ['Client', 'Tier'] },
+        children: [
+          { kind: 'text_input', props: { field: 'name' } },
+          { kind: 'stack', children: [{ kind: 'segmented', props: { field: 'tier' } }, { kind: 'submit' }] },
+        ],
+      },
+    })
+    expect(composed.error).toBeUndefined()
+    const widgetId = String(composed.widgetId)
+    await executeTool(createFormTool, {
+      widgetId,
+      toolName: 'add_client',
+      description: 'Adds one client with a name and tier. Example: Ada, Gold.',
+    })
+    expect(submitFormValues(widgetId, { name: 'Ada', tier: 'Gold' }).ok).toBe(true)
+
+    const saved = localStorage.getItem(BOARD_STORAGE_KEY) ?? ''
+    expect(JSON.parse(saved).version).toBe(SAVED_FORMAT_VERSION)
+    const expected = current()
+    await loadSaved(saved)
+    expect(getLoadIssue()).toBeUndefined()
+    expect(current()).toEqual(expected)
+    const view = current().document.widgets.find((widget) => widget.id === widgetId)
+    expect(view?.type).toBe('view')
+    expect(view?.dataset?.rows).toHaveLength(1)
+  })
+
+  it('a view with a broken tree is not loaded as a board', async () => {
+    const saved = JSON.parse(fixture('wedding')) as { state: { document: { widgets: unknown[] } } }
+    saved.state.document.widgets.push({
+      ...(saved.state.document.widgets[0] as object),
+      id: 'w_brokenview1',
+      type: 'view',
+      config: { tree: { kind: 42 } },
+    })
+    await loadSaved(JSON.stringify(saved))
+    expect(getLoadIssue()).toBeDefined()
   })
 })
 

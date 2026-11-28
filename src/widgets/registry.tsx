@@ -6,6 +6,7 @@ import { FormWidgetView } from './FormWidget'
 import { KanbanWidgetView } from './KanbanWidget'
 import { NoteWidget } from './NoteWidget'
 import { TableWidgetView } from './TableWidget'
+import { ViewWidgetView } from './ViewWidget'
 import { WidgetShell } from './WidgetShell'
 
 const ChartWidgetView = lazy(() =>
@@ -25,6 +26,11 @@ export function WidgetView({ widget }: { widget: Widget }) {
         <ChecklistWidgetView widget={widget} />
       ) : widget.type === 'kanban' ? (
         <KanbanWidgetView widget={widget} />
+      ) : widget.type === 'view' ? (
+        <ViewWidgetView
+          key={JSON.stringify(widget.dataset.fields)}
+          widget={widget}
+        />
       ) : widget.type === 'form' ? (
         <FormWidgetView
           key={JSON.stringify(widget.dataset.fields)}

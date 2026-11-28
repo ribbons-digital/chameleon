@@ -16,7 +16,7 @@ export const FIELD_TYPES = [
   'reference',
 ] as const satisfies readonly FieldType[]
 
-const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/
+export const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/
 const REFERENCE_TARGET = new RegExp(
   `^(?:self|${WIDGET_ID_PATTERN.source.slice(1, -1)})$`,
 )
@@ -283,15 +283,15 @@ export type ValueContext = {
 
 function referenceIds(field: Field, value: unknown): string[] | ValueErr {
   const expected = field.multiple
-    ? `Field "${field.key}" must be an array of row ids (r_...).`
-    : `Field "${field.key}" must be one row id (r_...).`
+    ? `“${field.label}” must be an array of row ids (r_...).`
+    : `“${field.label}” must be one row id (r_...).`
   if (field.multiple) {
     if (!Array.isArray(value)) return { ok: false, message: expected }
     if (!value.every((id) => typeof id === 'string' && ROW_ID_PATTERN.test(id))) {
       return { ok: false, message: expected }
     }
     if (new Set(value).size !== value.length) {
-      return { ok: false, message: `Field "${field.key}" lists a row id more than once.` }
+      return { ok: false, message: `“${field.label}” lists a row id more than once.` }
     }
     return value as string[]
   }
@@ -309,7 +309,7 @@ export function validateValue(
   const coerced = coerceValue(field, value)
   if (coerced === undefined) {
     if (field.required) {
-      return { ok: false, message: `Field "${field.key}" is required.` }
+      return { ok: false, message: `“${field.label}” is required.` }
     }
     return { ok: true, value: undefined }
   }
@@ -317,46 +317,46 @@ export function validateValue(
   switch (field.type) {
     case 'text':
       if (typeof coerced !== 'string') {
-        return { ok: false, message: `Field "${field.key}" must be text.` }
+        return { ok: false, message: `“${field.label}” must be text.` }
       }
       if (coerced.length > 2000) {
-        return { ok: false, message: `Field "${field.key}" must be 2000 characters or fewer.` }
+        return { ok: false, message: `“${field.label}” must be 2000 characters or fewer.` }
       }
       return { ok: true, value: coerced }
     case 'number':
       if (typeof coerced !== 'number' || !Number.isFinite(coerced)) {
-        return { ok: false, message: `Field "${field.key}" must be a finite number.` }
+        return { ok: false, message: `“${field.label}” must be a finite number.` }
       }
       return { ok: true, value: coerced }
     case 'date':
       if (typeof coerced !== 'string' || !DATE_ONLY.test(coerced)) {
-        return { ok: false, message: `Field "${field.key}" must be a date (yyyy-mm-dd).` }
+        return { ok: false, message: `“${field.label}” must be a date (yyyy-mm-dd).` }
       }
       return { ok: true, value: coerced }
     case 'select':
       if (!field.options?.includes(String(coerced))) {
         return {
           ok: false,
-          message: `Field "${field.key}" must be one of: ${(field.options ?? []).join(', ')}.`,
+          message: `“${field.label}” must be one of: ${(field.options ?? []).join(', ')}.`,
         }
       }
       return { ok: true, value: coerced }
     case 'boolean':
       if (typeof coerced !== 'boolean') {
-        return { ok: false, message: `Field "${field.key}" must be true or false.` }
+        return { ok: false, message: `“${field.label}” must be true or false.` }
       }
       return { ok: true, value: coerced }
     case 'url': {
       if (typeof coerced !== 'string') {
-        return { ok: false, message: `Field "${field.key}" must be an http(s) URL.` }
+        return { ok: false, message: `“${field.label}” must be an http(s) URL.` }
       }
       try {
         const url = new URL(coerced)
         if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-          return { ok: false, message: `Field "${field.key}" must be an http(s) URL.` }
+          return { ok: false, message: `“${field.label}” must be an http(s) URL.` }
         }
       } catch {
-        return { ok: false, message: `Field "${field.key}" must be an http(s) URL.` }
+        return { ok: false, message: `“${field.label}” must be an http(s) URL.` }
       }
       return { ok: true, value: coerced }
     }
@@ -364,7 +364,7 @@ export function validateValue(
       if (typeof coerced !== 'string' || !TIME_PATTERN.test(coerced)) {
         return {
           ok: false,
-          message: `Field "${field.key}" must be a 24-hour time (HH:mm), such as 09:05.`,
+          message: `“${field.label}” must be a 24-hour time (HH:mm), such as 09:05.`,
         }
       }
       return { ok: true, value: coerced }
@@ -372,13 +372,13 @@ export function validateValue(
       if (typeof coerced !== 'string' || !isDateTimeWithOffset(coerced)) {
         return {
           ok: false,
-          message: `Field "${field.key}" must be an ISO 8601 date and time with an offset, such as 2026-11-28T09:30:00Z.`,
+          message: `“${field.label}” must be an ISO 8601 date and time with an offset, such as 2026-11-28T09:30:00Z.`,
         }
       }
       return { ok: true, value: coerced }
     case 'multi_select': {
       const options = field.options ?? []
-      const message = `Field "${field.key}" must be a list of unique values from: ${options.join(', ')}.`
+      const message = `“${field.label}” must be a list of unique values from: ${options.join(', ')}.`
       if (!Array.isArray(coerced)) return { ok: false, message }
       if (!coerced.every((item) => typeof item === 'string' && options.includes(item))) {
         return { ok: false, message }
@@ -390,7 +390,7 @@ export function validateValue(
       if (typeof coerced !== 'string' || !COLOR_PATTERN.test(coerced)) {
         return {
           ok: false,
-          message: `Field "${field.key}" must be a hex color (#rrggbb), such as #1a2b3c.`,
+          message: `“${field.label}” must be a hex color (#rrggbb), such as #1a2b3c.`,
         }
       }
       return { ok: true, value: coerced }
@@ -402,14 +402,14 @@ export function validateValue(
         if (!known) {
           return {
             ok: false,
-            message: `Field "${field.key}" points to a widget that no longer exists.`,
+            message: `“${field.label}” points to a widget that no longer exists.`,
           }
         }
         const missing = ids.filter((id) => !known.has(id))
         if (missing.length > 0) {
           return {
             ok: false,
-            message: `Field "${field.key}" names rows that do not exist in its target: ${missing.join(', ')}.`,
+            message: `“${field.label}” names rows that do not exist in its target: ${missing.join(', ')}.`,
           }
         }
       }
