@@ -284,9 +284,9 @@ The catalog lives in `src/model/view.ts`; `describe_catalog` returns each kind's
 | Group | Kinds |
 |---|---|
 | layout | `stack`, `grid`, `section`, `tabs`, `accordion`, `steps`, `split`, `scroll`, `toolbar`, `separator` |
-| data | `text`, `stat`, `meter`, `list`, `grid_table`, `tree`, `calendar`, `timeline`, `chart`, `avatar` |
-| inputs | `text_input`, `textarea`, `number_input`, `slider`, `rating`, `switch`, `checkbox`, `toggle`, `radio`, `segmented`, `select`, `combobox`, `autocomplete`, `date`, `time`, `datetime`, `color` |
-| actions | `submit`, `row_menu`, `confirm`, `pagination` |
+| data | `text`, `stat`, `meter`, `list`, `grid_table`, `tree`, `calendar`, `timeline`, `schedule`, `gantt`, `lanes`, `canvas`, `chart`, `avatar` |
+| inputs | `text_input`, `textarea`, `number_input`, `slider`, `rating`, `switch`, `checkbox`, `toggle`, `radio`, `segmented`, `select`, `combobox`, `autocomplete`, `date`, `time`, `datetime`, `color`, `mention_text` |
+| actions | `submit`, `row_menu`, `confirm`, `pagination`, `dialog`, `drawer`, `popover`, `hover_card`, `tooltip`, `command`, `toast`, `swipe_actions` |
 
 Tree rules, checked on every `compose_view` and `edit_view`:
 
@@ -294,12 +294,18 @@ Tree rules, checked on every `compose_view` and `edit_view`:
 - `tabs`, `accordion`, and `steps` take one label per child, in order.
 - `steps` takes 2 to 5 children; each child is one step.
 - A `toolbar` takes only `submit`, `toggle`, and `separator` children.
-- Inputs write a draft. The draft belongs to the nearest `steps` node above the input, or else to the view.
+- Inputs write a draft. The draft belongs to the nearest `steps`, `dialog`, or `drawer` node above the input, or else to the view.
 - A draft with inputs needs exactly one `submit`.
 - The submit of a `steps` node goes in its last step, so a person fills every step first.
-- Every required field needs an input in each draft that has a submit.
+- Every required field needs an input in each draft that adds a row. An `edit_row` dialog or drawer saves only the fields it shows, so it needs no input for other required fields.
+- `mention_text` binds a text field, and `mentionsField` names a reference field with `multiple: true`.
 - A data node names fields with props such as `titleField`, `dateField`, `columns`, and `filter[].field`. Each one must exist, and its type must fit, as for an input.
-- `row_menu` goes inside a `list`, `grid_table`, or `tree`, and `pagination` inside a `list` or `grid_table`. A node takes one of each at most.
+- `row_menu`, `popover`, `hover_card`, and an `edit_row` or `view_row` dialog or drawer go inside a `list`, `grid_table`, or `tree`. `pagination` goes inside a `list` or `grid_table`, and `swipe_actions` inside a `list`. A node takes one of each at most, and one dialog or drawer per mode.
+- A `new_row` dialog or drawer goes outside any list, and a button opens it. A dialog or drawer cannot hold another one or sit inside `steps`.
+- A dialog or drawer with no children gets one input per field and a Save button.
+- On a node with `source`, `row_menu`, `swipe_actions`, and `edit_row` windows are refused, because those rows are read-only there.
+- A `toast` goes in the same draft as the submit it follows. A draft takes one toast at most.
+- A `schedule` needs datetime start and end fields, with `dayEnd` above `dayStart`. A `gantt` takes date or datetime fields of one type. `lanes` group by a select field. A `canvas` places boxes by two number fields, and its `linksField` is a self reference field with `multiple: true`.
 - `confirm` takes exactly one child, a `submit`.
 - A tree that breaks a rule saves nothing. The error names the exact place in `details.path`, such as `tree.children[1].props.field`.
 
@@ -321,6 +327,10 @@ So `remove_widget` and a breaking `bind_data` on that widget fail with `FIELD_IN
 | `tree` | Rows under rows, through a self reference field in `parentField`, with an optional checkbox field | yes: a move or a check is one `update_rows` |
 | `calendar` | A month of days with each row on its date, or on every day from `dateField` to `endField` | yes: a move is one `update_rows` |
 | `timeline` | Rows in date order, with a title and details | no |
+| `schedule` | Rows as blocks of time on a week (one line per day) or a day (one line per choice of `trackField`) | yes: a move or a resize is one `update_rows` |
+| `gantt` | Rows as bars on one date line, nested by an optional `parentField` | no |
+| `lanes` | Rows as cards in one lane per choice of a select field, plus a "No value" lane | yes: a move is one `update_rows` |
+| `canvas` | Rows as boxes on a board that pans and zooms, with lines from `linksField` | yes: a move, a line, or a removed line is one `update_rows` |
 | `chart` | A line, bar, area, or pie chart, as the chart widget draws | no |
 | `avatar` | A picture, or initials, and a name for each row | no |
 
@@ -330,13 +340,33 @@ A week runs Monday to Sunday.
 The date tests use the viewer's today, so a dashboard stays current.
 A yes-or-no field that was never set counts as no.
 
-`row_menu` puts a menu on each row with Duplicate and Delete.
+`row_menu` puts a menu on each row with Edit, Duplicate, and Delete, or the `actions` it names.
+Edit opens the list's `edit_row` dialog or drawer, or else a dialog with one input per field.
+`swipe_actions` shows Edit and Delete when a person swipes a list row to the left, or focuses the row and presses Left.
 Delete asks the person in an Alert Dialog, and it carries `data-agent-confirm`, so `act` refuses it.
+After a delete, focus moves to the next row, or to the list when no row is left.
 `confirm` wraps a submit the same way: a person confirms it, and `act` refuses it.
 The agent uses `delete_rows`, `add_rows`, or a minted tool instead, which undo reverses.
 
+Windows and row parts:
+
+| Kind | What a person sees | Changes rows |
+|---|---|---|
+| `dialog`, `drawer` with `mode: "new_row"` | A button (`triggerLabel`) that opens a window with its own draft | its submit adds one row |
+| `dialog`, `drawer` with `mode: "edit_row"` | A window for one row, opened from Edit, with the row's values | its submit saves one `update_rows` with only the changed fields |
+| `dialog`, `drawer` with `mode: "view_row"` | A View button on each row that shows the row's `fields` | no |
+| `popover` | A Details button on each row that shows the row's `fields` beside it | no |
+| `hover_card` | A link on each row from a url field; pointing at it or focusing it shows the full address | no |
+| `tooltip` | A help button that shows `text` on hover or focus | no |
+| `command` | A search box over this view's rows and the rows its nodes read; choosing a row scrolls to it and focuses it | no |
+| `toast` | A short message after its draft's submit succeeds | no |
+
+Input in a dialog or drawer stays a draft until its submit.
+Closing the window drops the draft and saves nothing.
+On a phone, a drawer slides up from the bottom of the screen.
+
 Screen state is never saved, logged, or undone.
-This covers draft input, the open tab, open accordion sections, the current step, split sizes, the calendar month, the list search, and the page.
+This covers draft input, open windows, the open tab, open accordion sections, the current step, split sizes, the calendar month, the schedule day or week, the canvas zoom, the list search, and the page.
 Only a submit changes the board: it validates the draft with `submitFormValues`, the same check as the form and the minted tool, and adds one row.
 A failed submit keeps the draft and shows one message that names each step and field label, such as `Step 1 (About you): “Full name” is required.`
 
@@ -347,14 +377,27 @@ A steps node has the actions `setValue` (a step label or number), `next`, and `p
 A tree has `setChecked(row, checked)` and `moveRow(row, parent, position)`.
 A nested tree row is named with its parent, such as `Paint (in Kitchen)`, so a name stays right after a move.
 A calendar has `moveEvent(row, "yyyy-mm-dd")`, which keeps a span's length, and `setMonth("yyyy-mm")`.
+A schedule has `moveEvent(row, "HH:mm", day or track)`, `setEnd(row, "HH:mm")`, and `showDate("yyyy-mm-dd")`.
+A schedule refuses a time outside the hours it shows, with a message that names those hours.
+Lanes have `moveCard(card, lane, position)`, with the position counted from 1.
+A canvas has `moveNode(box, x, y)`, `connectNodes(a, b)`, `disconnect(a, b)`, and `fit()`.
+A list with swipe actions has `showActions(row)` and `hideActions()`.
+A command takes `setQuery(text)`, then `run(row name)`.
+A mention_text takes `setValue(text)`; "@" and a row's name in the text mentions that row.
 A grid_table has `setCell` and `paste`, as the table widget does.
-A row menu takes `press` with `"Duplicate"`; pagination takes `setPage`, `next`, and `previous`.
+A row menu takes `press` with the item as its argument, such as `press("Edit")` or `press("Duplicate")`; pagination takes `setPage`, `next`, and `previous`.
+`press("Edit")` opens the row's window; the same `act` call fills its inputs and presses its Save, which logs one entry ending `(via act)` and is one undo step.
 People drag a tree row up, down, and sideways to nest it, or use Enter, the arrow keys, and Enter; Space checks a row.
 People drag a calendar row to another day, or use Enter, Left or Right, and Enter.
+People drag a schedule block to move it, or drag its edge to change its end. With focus on a block, Left and Right move it, Shift with them changes its end, and Up and Down move it to another day or track. Delete does not remove a row here.
+People drag a lane card to another lane, or press Space, the arrow keys, and Space.
+People drag a canvas box, or press Alt with an arrow. They join two boxes by a drag from the dot on one box to another, or by C, the arrow keys, and Enter. Joining a joined pair takes the line away.
+Each drag, resize, line, or swipe edit by pointer, touch, keyboard, or `act` writes one change and one undo step.
 A busy calendar day shows 3 rows and "+N more"; the agent still reaches every row through the calendar's items.
 An `act` step on an input in a later step opens that step first.
 One `act` call that fills and submits logs one entry ending `(via act)`, and one undo removes the row.
 On a phone, grids become one column and split panels stack.
+On a phone, each widget grows to fit its content, so the page scrolls instead of the widget.
 
 ## 4. Limits (single source: `model/limits.ts`)
 

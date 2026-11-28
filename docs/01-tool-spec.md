@@ -483,6 +483,12 @@ const UpdateRowsInput = z.object({
 **Returns**: `{ ok, stateVersion, widgetId, updatedRowIds: string[] }`
 **Errors**: `WIDGET_NOT_FOUND`, `ROW_NOT_FOUND` (`details`: which rowIds), `INVALID_ROWS`.
 
+A patch that sets a tree parent (a self reference field that a `tree` node uses as `parentField`) may not put a row under itself or under its own descendant.
+The call fails with `INVALID_ROWS`, changes nothing, and the message names both rows, such as `“Kitchen” cannot go under “Walls”, because “Walls” is inside “Kitchen”. Move “Walls” out first, or pick another parent.`
+The check runs on the rows after every patch in the call, so one call can move a whole branch elsewhere.
+`add_rows` cannot make a loop, because a new row can only go under a row that already exists.
+A person's tree drag and an edit window run the same check.
+
 ---
 
 ### 3.10 `delete_rows` (mutate)
@@ -663,12 +669,16 @@ The definitions live in `src/webmcp/tools/operate.ts`; the bridge lives in `src/
 | table | `Cells`; `Add row` | `setCell(row, column, value)`; `paste(row, column, text)`; `press` adds a blank row |
 | note | `Note text` | `setValue(markdown)` replaces the text |
 | chart | `Chart points` | none; the points are items to read |
-| view | one control per input node, named by its field label; `Back to <step>` and `Next: <step>`; tabs and accordion headings; the submit button, named by its label | `setValue` or `setChecked` on inputs; `setValue(step)`, `next`, and `previous` on a steps node; `press` on buttons |
+| view | one control per input node, named by its field label; `Back to <step>` and `Next: <step>`; tabs and accordion headings; the submit button, named by its label; each data node, named by its title; `Actions for <row>`, `Details for <row>`, `View <row>`, `Edit <row>`, and window buttons | `setValue` or `setChecked` on inputs; `setValue(step)`, `next`, and `previous` on a steps node; `press` on buttons; the data node actions in `docs/02-widget-grammar.md` section 3.7, such as `moveEvent`, `moveCard`, `moveNode`, `connectNodes`, and `showActions` |
 
 - `moveCard`: `card` is the card title, `column` the column name, and `position` its place from 1. Without a position, the card goes last.
 - `setCell`: `row` is the row's label, its number from 1, or its id; `column` is the column label. The value is text, read as people type it, such as "yes" for a yes-or-no cell.
 - `paste`: `text` has tab-separated columns and one line per row, starting at that cell.
 - A bad name or value fails the step with a message that lists the real choices, and nothing changes.
+- A row menu item is a `press` on the menu with the item as its argument: `{ ref: "Actions for Ann", action: "press", args: ["Edit"] }`.
+  `Edit` opens the row's window; fill its inputs and press its Save in the same call, which logs one entry ending `(via act)`.
+- Row deletes from a row menu or a swiped row carry `data-agent-confirm`, so `act` refuses them like the widget deletes above.
+- After the snapshot lists 100 controls, it adds one entry that says more exist. `query({ within: "<widget or node title>" })` reaches the rest.
 
 ### 3A.1 `act` (mutate)
 
@@ -720,20 +730,21 @@ const DescribeCatalogInput = z.object({
 **Returns**: `{ ok, catalogVersion, groups: [{ group, kinds: [{ kind, purpose, props, children, binds, example }] }], rules: string[], operate: string }`.
 `props` is a JSON Schema.
 `children` is `null` for a leaf, else `{ min, max, kinds? }`.
-`rules` covers the node and depth limits, drafts and submits, labels, `source` and `filter`, where `row_menu` and `pagination` go, the deletes and confirmed submits that need a person, the tree `parentField`, the `act` actions of each data node, and screen state.
+`rules` covers the node and depth limits, drafts and submits (including dialog and drawer drafts), `mention_text`, labels, `source` and `filter`, where row parts (`row_menu`, `popover`, `hover_card`, `swipe_actions`, `pagination`, and row windows) and `new_row` windows go, where a `toast` goes, the deletes and confirmed submits that need a person, one `update_rows` per drag, the tree loop rule, the tree `parentField`, the field types of `schedule`, `gantt`, `lanes`, and `canvas`, the `act` actions of each data node and row part, Edit through `act`, and screen state.
 `operate` says: "After the view is on the board, snapshot or query lists each control with its action names (for example setValue, setChecked, press). Read the names there before you call act; do not guess them."
 
 ### 3B.2 `compose_view` (mutate)
 
 > **Description:** Creates a composed view: a widget built from catalog nodes, for anything the
-> six built-in types do not cover, such as a calendar, a project tree, a dashboard of stats and
-> charts, a multi-step form (steps), or a tabbed layout. Call describe_catalog first for node kinds
-> and their props. Pass fields for the view's own data, and a tree. Data nodes (list, grid_table,
-> tree, calendar, timeline, chart, stat, meter, avatar) show the view's rows; with source they read
-> another widget's rows, read-only. Inputs write a draft; a submit node turns the draft into one
-> row of this view. Returns the widget id, every node id by path, and an outline. Add rows with
-> add_rows. To give yourself a tool that adds rows like a submit does, call create_form_tool on the
-> view next.
+> six built-in types do not cover, such as a calendar, a schedule, a project tree or gantt, lanes,
+> a canvas of linked boxes, a dashboard of stats and charts, a multi-step form (steps), or a tabbed
+> layout. Call describe_catalog first for node kinds and their props. Pass fields for the view's
+> own data, and a tree. Data nodes (list, grid_table, tree, calendar, timeline, schedule, gantt,
+> lanes, canvas, chart, stat, meter, avatar) show the view's rows; with source they read another
+> widget's rows, read-only. Inputs write a draft; a submit node turns the draft into one row of
+> this view, and a dialog or drawer holds its own draft to add or edit a row. Returns the widget id,
+> every node id by path, and an outline. Add rows with add_rows. To give yourself a tool that adds
+> rows like a submit does, call create_form_tool on the view next.
 
 ```ts
 const ComposeViewInput = z.object({

@@ -39,6 +39,7 @@ I'm managing my type 2 diabetes. I want to log blood sugar readings and see tren
 Stable Chrome without WebMCP still loads the app. You will see a dismissable banner and a token that reads `22 tools ready`. Hand edits still work: **Add widget** places a note, checklist, or table; board and widget names can be corrected inline; and every widget can be dragged, resized, edited, and deleted. Every control inside a widget also works with the keyboard. Agents need ChatGPT's browser or Canary with the flag.
 
 On viewports narrower than 700px the grid stacks to one column and drag/resize is off, so a phone does not scramble stored layout.
+On a phone each widget grows to fit its content, so the page scrolls instead of the widget.
 
 ## What WebMCP tools it exposes
 
@@ -63,8 +64,10 @@ The contract lives in [docs/01-tool-spec.md](docs/01-tool-spec.md). These 15 sta
 | `undo` | Reverts the newest mutations, human or agent. |
 
 **View tools.** When the six built-in widget types do not fit, the agent builds a composed view from a fixed catalog of nodes.
-A view can be a team calendar, a project tree with checkboxes, a dashboard of stats and charts, a multi-step form, or a tabbed layout.
-Data nodes (text, stat, meter, list, grid table, tree, calendar, timeline, chart, and avatar) show the view's own rows.
+A view can be a team calendar, a room schedule, a project tree with checkboxes, a gantt, task lanes, a canvas of linked ideas, a dashboard of stats and charts, a multi-step form, or a tabbed layout.
+Data nodes (text, stat, meter, list, grid table, tree, calendar, timeline, schedule, gantt, lanes, canvas, chart, and avatar) show the view's own rows.
+Rows can have a menu, a swipe to Edit and Delete, a details popover, a link card, and a dialog or drawer to view or edit them.
+A dialog or drawer can also add a row, with a toast after it saves, and a mention box suggests rows when a person types "@".
 With `source`, a data node shows another widget's rows, read-only, and that widget cannot be removed or changed in a way that breaks the node.
 
 | Tool | What it does |
@@ -74,7 +77,7 @@ With `source`, a data node shows another widget's rows, read-only, and that widg
 | `edit_view` | Inserts, updates, moves, or removes nodes. All steps apply or none do, as one log entry and one undo step. |
 | `read_view` | Returns one view's tree with node ids, its fields, an outline, and the widgets it reads. |
 
-Input in a view is a draft until a person or the agent presses its submit button.
+Input in a view, or in a dialog or drawer, is a draft until a person or the agent presses its submit button.
 The draft is never logged, undone, or saved; the submit adds one row.
 `create_form_tool` also mints a tool from a view with a submit, so "Make a three-step onboarding form for new clients, and give yourself a tool to add one" works in one conversation.
 The Add widget menu does not offer views, and each view says "Built by the agent. Ask the agent to change its layout."
@@ -98,12 +101,17 @@ Each widget is a section named by its title, so `query({ "within": "Guest list" 
 | view | `{ "ref": "Client onboarding > Client name", "action": "setValue", "args": ["Ada Lovelace"] }`, then `press` on `Next: The project` |
 | view tree | `{ "ref": "Rooms and tasks", "action": "moveRow", "args": ["Paint (in Kitchen)", "Bathroom", 0] }`, or `setChecked` with a row name and `true` |
 | view calendar | `{ "ref": "Who is out", "action": "moveEvent", "args": ["Ana", "2026-12-01"] }`, or `setMonth` with `"2026-12"` |
-| view row menu | `{ "ref": "Actions for Kitchen", "action": "press", "args": ["Duplicate"] }` |
+| view row menu | `{ "ref": "Actions for Kitchen", "action": "press", "args": ["Duplicate"] }`, or `["Edit"]` to open the row's window |
+| view schedule | `{ "ref": "Bookings", "action": "moveEvent", "args": ["Standup", "10:30"] }`, or `setEnd` with `"11:00"` |
+| view lanes | `{ "ref": "Task lanes", "action": "moveCard", "args": ["Paint", "Doing", 1] }` |
+| view canvas | `{ "ref": "Idea map", "action": "connectNodes", "args": ["Alpha", "Beta"] }`, or `moveNode` with a box, x, and y |
+| view command | `{ "ref": "Find a person", "action": "setQuery", "args": ["Bo"] }`, then `run` with `"Bo"` |
 
 One `act` call is one activity entry, ending in `(via act)`, and one `undo` step.
 `act` also takes optional `rationale` and `expectedStateVersion`.
 `act` never deletes: delete buttons, and submits inside a view's confirm step, are marked for a person, and the refusal points the agent to `delete_rows` or `remove_widget`.
-A tree nest or a calendar move, by mouse, touch, keyboard, or `act`, is one `update_rows` and one undo step.
+A tree nest, a calendar or schedule move, a lane move, a canvas move or line, or an edit window save, by mouse, touch, keyboard, or `act`, is one `update_rows` and one undo step.
+A tree refuses a move that puts a row under its own descendant, with a message that names both rows.
 App controls, such as the header and the activity footer, are hidden from these tools.
 An agent reads each control's action names from `snapshot` or `query` before it calls `act`.
 
