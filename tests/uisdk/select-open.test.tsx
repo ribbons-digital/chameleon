@@ -11,6 +11,10 @@ import { SelectField } from '../../src/uisdk/fields'
  */
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+// jsdom has no getAnimations. The popup's close animation calls it after the
+// test ends, which fails the run with an unhandled error. UI SDK's own test
+// helper fills the same gap.
+Element.prototype.getAnimations ??= () => []
 
 let root: Root | undefined
 
