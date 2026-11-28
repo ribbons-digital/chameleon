@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { fieldsByKey, toLocalDateTime, withLocalOffset } from '../model/fields'
 import { LIMITS } from '../model/limits'
 import type { Actor, Field, ViewNode, ViewWidget as ViewWidgetModel, Widget } from '../model/types'
-import { draftScopes, walkTree } from '../model/view'
+import { draftScopes, isDataKind, walkTree } from '../model/view'
 import { useBoardStore } from '../store/boardStore'
 import { submitFormValues } from '../store/submit'
 import { AgentCheckbox } from '../uisdk/AgentCheckbox'
@@ -44,7 +44,9 @@ import {
   ViewTabs,
   ViewToolbar,
 } from '../uisdk/viewLayout'
+import { ConfirmGate } from '../uisdk/viewNodes'
 import { collectFormSubmission, type FormValue, type FormValues } from './formValues'
+import { DataNode } from './ViewDataNode'
 import { referenceOptions } from './referenceOptions'
 
 /*
@@ -355,23 +357,46 @@ export function ViewWidgetView({ widget }: { widget: ViewWidgetModel }) {
         return <ViewToolbar label={prop<string>(node, 'label') ?? 'Actions'}>{kids()}</ViewToolbar>
       case 'separator':
         return <ViewSeparator orientation={prop<'horizontal' | 'vertical'>(node, 'orientation') ?? 'horizontal'} inToolbar={inToolbar} />
+      case 'confirm':
       case 'submit': {
-        const scopeId = scopeOf.get(node.id) ?? tree.id
-        const button = (
-          <SubmitButton label={prop<string>(node, 'label') ?? 'Submit'} inToolbar={inToolbar} onPress={(actor) => submit(scopeId, actor)} />
-        )
+        const submitNode = node.kind === 'confirm' ? children[0] : node
+        if (!submitNode) return null
+        const scopeId = scopeOf.get(submitNode.id) ?? tree.id
+        const label = prop<string>(submitNode, 'label') ?? 'Submit'
+        const button =
+          node.kind === 'confirm' ? (
+            <ConfirmGate
+              buttonLabel={label}
+              title={prop<string>(node, 'title') ?? label}
+              description={prop<string>(node, 'description')}
+              confirmLabel={prop<string>(node, 'confirmLabel') ?? 'Confirm'}
+              inToolbar={inToolbar}
+              onConfirm={(actor) => submit(scopeId, actor)}
+            />
+          ) : (
+            <SubmitButton label={label} inToolbar={inToolbar} onPress={(actor) => submit(scopeId, actor)} />
+          )
         // A steps error shows above Back and Next, and a toolbar error above
         // the view; other errors show here.
         const scopeIsSteps = entries.find((entry) => entry.node.id === scopeId)?.node.kind === 'steps'
-        if (scopeIsSteps || !errors[scopeId] || inToolbar) return button
+        if (scopeIsSteps || inToolbar) return button
+        // The button keeps the same parent with or without the error, so it is
+        // not drawn again when the error clears, and keeps keyboard focus.
         return (
           <VStack gap={2}>
-            <Banner status="error" container="card" title="Could not submit" description={errors[scopeId]} />
+            {errors[scopeId] && (
+              <Banner status="error" container="card" title="Could not submit" description={errors[scopeId]} />
+            )}
             {button}
           </VStack>
         )
       }
+      case 'row_menu':
+      case 'pagination':
+        // Drawn by the list, table, or tree they belong to.
+        return null
       default:
+        if (isDataKind(node.kind)) return <DataNode node={node} view={widget} widgets={widgets} />
         return renderInput(node)
     }
   }

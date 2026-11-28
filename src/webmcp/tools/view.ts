@@ -12,6 +12,7 @@ import {
   checkTree,
   countNodes,
   findNode,
+  isDataKind,
   kindSpec,
   NODE_KINDS,
   nodeIdsByPath,
@@ -141,7 +142,7 @@ function readsOf(tree: ViewNode, widgets: readonly Widget[]) {
 export const composeView = makeTool({
   name: 'compose_view',
   description:
-    'Creates a composed view: a widget built from catalog nodes, for anything the six built-in types do not cover, such as a multi-step form (steps), a tabbed layout (tabs), or a settings panel. Call describe_catalog first for node kinds and their props. Pass fields for the view\'s own data, and a tree. Inputs write a draft; a submit node turns the draft into one row of this view. Returns the widget id, every node id by path, and an outline. To give yourself a tool that adds rows like the submit does, call create_form_tool on the view next.',
+    'Creates a composed view: a widget built from catalog nodes, for anything the six built-in types do not cover, such as a calendar, a project tree, a dashboard of stats and charts, a multi-step form (steps), or a tabbed layout. Call describe_catalog first for node kinds and their props. Pass fields for the view\'s own data, and a tree. Data nodes (list, grid_table, tree, calendar, timeline, chart, stat, meter, avatar) show the view\'s rows; with source they read another widget\'s rows, read-only. Inputs write a draft; a submit node turns the draft into one row of this view. Returns the widget id, every node id by path, and an outline. Add rows with add_rows. To give yourself a tool that adds rows like a submit does, call create_form_tool on the view next.',
   input: ComposeViewInput,
   handler: (input) => {
     const document = useBoardStore.getState().document
@@ -159,7 +160,7 @@ export const composeView = makeTool({
     const targetIssue = checkReferenceTargets(document.widgets, fields)
     if (targetIssue) return err(targetIssue.code, targetIssue.message, targetIssue.details)
 
-    const checked = validateTree(input.tree, fields)
+    const checked = validateTree(input.tree, fields, { widgets: document.widgets })
     if (!checked.ok) return treeError(checked.issue)
     const tree = checked.tree
 
@@ -199,6 +200,9 @@ export const composeView = makeTool({
       position,
       nodeIds: nodeIdsByPath(tree),
       outline: outlineTree(tree, fields),
+      ...(fields.length > 0 && !hasSubmit && walkTree(tree).some((entry) => isDataKind(entry.node.kind) && entry.node.props.source === undefined)
+        ? { rows: `The view has no rows yet. Add them with add_rows and widgetId ${widgetId}; it returns each row id, for reference fields such as a tree's parent.` }
+        : {}),
       next: hasSubmit
         ? `To add rows yourself the way its submit does, call create_form_tool with widgetId ${widgetId}. ${ACT_NOTE}`
         : ACT_NOTE,
@@ -260,6 +264,7 @@ function applySteps(original: ViewNode, steps: EditStep[]): Applied | ToolErr {
         taken,
         depth: found.entry.depth + 1,
         countBefore: countNodes(tree),
+        parentKind: parent.kind,
       })
       if (!normalized.ok) return treeError(normalized.issue, { step: index })
       const position = Math.min(step.index ?? list.length, list.length)
@@ -376,8 +381,9 @@ export const editView = makeTool({
       })
     }
     const fields = view.dataset.fields
-    const before = new Set(checkTree(original, fields).map((issue) => `${issue.nodeId}:${issue.message}`))
-    const fresh = checkTree(whole.tree, fields).filter(
+    const context = { widgets: useBoardStore.getState().document.widgets, viewId: view.id }
+    const before = new Set(checkTree(original, fields, context).map((issue) => `${issue.nodeId}:${issue.message}`))
+    const fresh = checkTree(whole.tree, fields, context).filter(
       (issue) => !before.has(`${issue.nodeId}:${issue.message}`),
     )
     const existing = new Set(walkTree(original).map((entry) => entry.node.id))
@@ -466,12 +472,12 @@ export const DescribeCatalogInput = z
   })
   .strict()
 
-const GROUP_ORDER = ['layout', 'inputs', 'actions'] as const
+const GROUP_ORDER = ['layout', 'data', 'inputs', 'actions'] as const
 
 export const describeCatalog = makeTool({
   name: 'describe_catalog',
   description:
-    'Lists every node kind a composed view may use, grouped as layout, inputs, and actions. For each kind: what it is for, its props schema, which children it allows, which field types it binds, and one example node. Also lists the rules a tree must follow. Call once before compose_view.',
+    'Lists every node kind a composed view may use, grouped as layout, data (show rows), inputs, and actions. For each kind: what it is for, its props schema, which children it allows, which field types it binds, and one example node. Also lists the rules a tree must follow. Call once before compose_view.',
   input: DescribeCatalogInput,
   handler: (input) => {
     const only = input.kinds ? new Set(input.kinds) : undefined
@@ -499,7 +505,14 @@ export const describeCatalog = makeTool({
         'Inputs write a draft. The draft belongs to the nearest steps node above the input, or to the view. Each draft needs exactly one submit, and the submit of a steps node goes in its last step.',
         'Every required field needs an input in each draft that has a submit.',
         'tabs, accordion, and steps take one label per child, in order.',
-        'Open tabs, open sections, the current step, split sizes, and draft input are screen state: never saved, logged, or undone.',
+        "Data nodes show the view's own rows. With source set to another widget's id they show that widget's rows, read-only, and their field keys name that widget's fields. Add the view's own rows with add_rows.",
+        'filter keeps only the rows that pass every test. Date tests (today, this_week, this_month, upcoming, past) use the viewer\'s today, so a dashboard stays current.',
+        'row_menu goes inside a list, grid_table, or tree; pagination inside a list or grid_table. A node takes one of each at most.',
+        'Deletes from a row_menu, and a submit inside confirm, need a person: act refuses them. Use delete_rows, add_rows, or a minted tool instead; undo reverses those.',
+        'tree drag-to-nest and calendar moves write one update_rows each, which undo reverses.',
+        "A tree's parentField holds a row id of the same rows. Add the top rows with add_rows first; it returns their ids for the parentField of the rows under them.",
+        'In act: a tree takes setChecked(row, true or false) and moveRow(row, parent, position), and names a nested row as "Task (in Room)"; a calendar takes moveEvent(row, "yyyy-mm-dd") and setMonth("yyyy-mm"); a grid_table takes setCell(row, column, value); a row menu takes press with "Duplicate"; pagination takes setPage(page).',
+        'Open tabs, open sections, the current step, split sizes, the calendar month, the list search and page, and draft input are screen state: never saved, logged, or undone.',
       ],
       operate: ACT_NOTE,
     })

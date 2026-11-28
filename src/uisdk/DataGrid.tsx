@@ -33,6 +33,8 @@ type GridOptions = {
   /** Each cell's text, by row then column, as `cellText` gives it. */
   cells?: string[][]
   onSave?: OnSave<GridEdit>
+  /** Why nothing here can change, for a grid that shows another widget's rows. */
+  readOnly?: string
 }
 
 type GridState = {
@@ -74,6 +76,7 @@ const dataGrid = definePrimitive({
     columns: 'value',
     cells: 'value',
     onSave: 'callback',
+    readOnly: 'value',
   },
   controlled: [],
   state: (_options: GridOptions): GridState => ({ active: null, range: null, editing: null, error: null }),
@@ -87,8 +90,10 @@ const dataGrid = definePrimitive({
       const col = columns()[cell.col]
       return row && col ? { row: row.key, col: col.key, text } : undefined
     }
+    const readOnly = () => context.options().readOnly
     const save = (edit: GridEdit, reason: string, event?: Event) => {
-      const result = saveThrough(context, edit, reason, event)
+      const refused = readOnly()
+      const result = refused ? { ok: false as const, message: refused } : saveThrough(context, edit, reason, event)
       context.store.set({ error: result.ok ? null : result.message })
       return result
     }
@@ -106,7 +111,7 @@ const dataGrid = definePrimitive({
     const edit = createInlineEdit(context, {
       key: 'editing',
       value: (id) => textAt(cellOf(id)),
-      disabled: (id) => kindAt(cellOf(id).col) !== 'text',
+      disabled: (id) => readOnly() !== undefined || kindAt(cellOf(id).col) !== 'text',
       commit: (id, text, details) => {
         const change = changeAt(cellOf(id), text)
         if (!change || text === textAt(cellOf(id))) return true
@@ -182,6 +187,11 @@ const dataGrid = definePrimitive({
       /** Opens a choice cell's list, which the widget draws. */
       pick(cell: GridCell) {
         if (kindAt(cell.col) !== 'pick') return
+        const refused = readOnly()
+        if (refused) {
+          context.store.set({ error: refused })
+          return
+        }
         context.store.set({ editing: cellId(cell), error: null })
       },
       /** Whether a choice cell's list is open. */
@@ -355,6 +365,8 @@ export function DataGrid({
   inputLook,
   error,
   compact,
+  name = 'Cells',
+  readOnly,
 }: {
   rows: GridRow[]
   columns: GridColumn[]
@@ -371,21 +383,26 @@ export function DataGrid({
   ) => ReactNode
   /** Content before each row's cells, such as its number. */
   rowStart?: (row: number) => ReactNode
-  rowEnd: (row: number) => ReactNode
+  rowEnd?: (row: number) => ReactNode
   /** Class and style of a text cell's input while editing. */
   inputLook?: { className?: string; style?: CSSProperties }
   /** Shows the last refused change, such as a validation message. */
   error: (message: string) => ReactNode
   compact?: boolean
+  /** The grid's name for screen readers and the agent. */
+  name?: string
+  /** Why nothing here can change. Every edit is refused with this message. */
+  readOnly?: string
 }) {
-  const handle = usePrimitive(dataGrid, { rows, columns, cells, onSave })
+  const handle = usePrimitive(dataGrid, { rows, columns, cells, onSave, readOnly })
   const pad = compact ? PAD_COMPACT : PAD
   return usePart(
     handle,
     'root',
     {},
     {
-      'aria-label': 'Cells',
+      'aria-label': name,
+      'aria-readonly': readOnly ? true : undefined,
       'aria-rowcount': rows.length + 1,
       className: 'data-grid',
       // Each column keeps a readable width; a narrow widget scrolls the table sideways.
@@ -431,7 +448,7 @@ export function DataGrid({
                   />
                 ))}
                 <td role="gridcell" style={{ ...BODY, ...pad, ...ACTIONS }}>
-                  {rowEnd(r)}
+                  {rowEnd?.(r)}
                 </td>
               </tr>
             ))}

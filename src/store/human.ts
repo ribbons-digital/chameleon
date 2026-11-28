@@ -3,6 +3,7 @@ import { parseRowValues, validateValue } from '../model/fields'
 import { KANBAN_UNGROUPED, placeRowInColumn } from '../model/kanbanOrder'
 import { clearReferences, referenceContext, rowLabel } from '../model/references'
 import { autoPlace } from '../model/layout'
+import { moveTreeRow } from '../model/viewData'
 import { LIMITS } from '../model/limits'
 import type {
   Actor,
@@ -509,6 +510,106 @@ export function moveKanbanCardAs(
     },
   )
   return { ok: true, changed: true }
+}
+
+/**
+ * Move a tree row under another row (or to the top when `parentId` is null),
+ * at `index` among that parent's children, for whichever actor made the
+ * change. One `update_rows` change: the row's parent value and its place in
+ * the rows, so one undo puts both back.
+ */
+export function moveTreeRowAs(
+  actor: Actor,
+  widgetId: string,
+  rowId: string,
+  parentField: Field,
+  parentId: string | null,
+  index: number,
+  summary: string,
+): { ok: true; changed: boolean } | { ok: false; message: string } {
+  const widget = widgetById(widgetId)
+  if (!widget || widget.type === 'note' || !widget.dataset) {
+    return { ok: false, message: 'This widget has no dataset.' }
+  }
+  if (!widget.dataset.rows.some((row) => row._id === rowId)) {
+    return { ok: false, message: 'That row is no longer here.' }
+  }
+  if (parentId !== null) {
+    const result = validateValue(
+      parentField,
+      parentId,
+      referenceContext(useBoardStore.getState().document.widgets, widgetId),
+    )
+    if (!result.ok) return { ok: false, message: result.message }
+  }
+  const before = widget.dataset.rows
+  const next = moveTreeRow(before, rowId, parentField.key, parentId, index)
+  const same =
+    next.length === before.length &&
+    next.every((row, at) => row._id === before[at]._id && row[parentField.key] === before[at][parentField.key])
+  if (same) return { ok: true, changed: false }
+  const timestamp = now()
+  mutate(
+    { actor, action: 'update_rows', summary, viaAct: actor === 'agent' },
+    (draft) => {
+      const target = draft.widgets.find((candidate) => candidate.id === widgetId)
+      if (!target || target.type === 'note' || !target.dataset) return
+      const moved = moveTreeRow(target.dataset.rows, rowId, parentField.key, parentId, index)
+      const row = moved.find((candidate) => candidate._id === rowId)
+      if (row) row._updatedAt = timestamp
+      target.dataset.rows = moved
+      stamp(target, actor, timestamp)
+    },
+  )
+  return { ok: true, changed: true }
+}
+
+/** Add a copy of one row's values, for whichever actor made the change (see `addRowAs`). */
+export function duplicateRowAs(
+  actor: Actor,
+  widgetId: string,
+  rowId: string,
+): { ok: true; rowId: string } | { ok: false; message: string } {
+  const widget = widgetById(widgetId)
+  if (!widget || widget.type === 'note' || !widget.dataset) {
+    return { ok: false, message: 'This widget has no dataset.' }
+  }
+  const row = widget.dataset.rows.find((candidate) => candidate._id === rowId)
+  if (!row) return { ok: false, message: 'That row is no longer here.' }
+  const values = Object.fromEntries(
+    widget.dataset.fields.filter((field) => row[field.key] !== undefined).map((field) => [field.key, row[field.key]]),
+  )
+  return addRowAs(
+    actor,
+    widgetId,
+    structuredClone(values),
+    `Duplicated “${rowLabel(widget.dataset.fields, row)}” in “${widget.title}”`,
+  )
+}
+
+/**
+ * Delete one row. Only a person does this from a control: every control that
+ * deletes is marked `data-agent-confirm`, so `act` cannot press it.
+ */
+export function humanDeleteRowNamed(widgetId: string, rowId: string): void {
+  const widget = widgetById(widgetId)
+  if (!widget || widget.type === 'note' || !widget.dataset) return
+  const row = widget.dataset.rows.find((candidate) => candidate._id === rowId)
+  if (!row) return
+  mutate(
+    {
+      actor: 'human',
+      action: 'delete_rows',
+      summary: `Removed “${rowLabel(widget.dataset.fields, row)}” from “${widget.title}”`,
+    },
+    (draft) => {
+      const target = draft.widgets.find((candidate) => candidate.id === widgetId)
+      if (!target || target.type === 'note' || !target.dataset) return
+      target.dataset.rows = target.dataset.rows.filter((candidate) => candidate._id !== rowId)
+      stamp(target, 'human', now())
+      clearReferences(draft.widgets as Widget[], widgetId, new Set([rowId]))
+    },
+  )
 }
 
 export function humanDeleteRow(widgetId: string, rowId: string): void {

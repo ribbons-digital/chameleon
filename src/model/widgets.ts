@@ -100,7 +100,7 @@ export const configSchemas = {
 } as const
 
 export type ConfigIssue = {
-  code: 'INVALID_CONFIG' | 'FIELD_NOT_FOUND'
+  code: 'INVALID_CONFIG' | 'FIELD_NOT_FOUND' | 'WIDGET_NOT_FOUND'
   message: string
   details?: unknown
 }

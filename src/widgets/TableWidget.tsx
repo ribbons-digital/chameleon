@@ -39,7 +39,7 @@ function editSummary(
 }
 
 /** A choice cell's open list: one choice, several, or a linked row. */
-function CellPicker({
+export function CellPicker({
   field,
   text,
   widgets,

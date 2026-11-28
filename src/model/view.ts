@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { FIELD_KEY, fieldsByKey } from './fields'
-import { createNodeId, NODE_ID_PATTERN } from './ids'
+import { createNodeId, NODE_ID_PATTERN, WIDGET_ID_PATTERN } from './ids'
 import { LIMITS } from './limits'
-import type { Field, FieldType, ViewNode } from './types'
+import type { Field, FieldType, ViewNode, Widget } from './types'
+import { datasetOf, SYSTEM_FIELDS } from './viewData'
 
 /*
  * The catalog of composed view nodes (spec 5) and the tree validator.
@@ -15,9 +16,24 @@ import type { Field, FieldType, ViewNode } from './types'
  * such as `tree.children[2].props.field`.
  */
 
-export const CATALOG_VERSION = 1
+export const CATALOG_VERSION = 2
 
-export type NodeGroup = 'layout' | 'inputs' | 'actions'
+export type NodeGroup = 'layout' | 'data' | 'inputs' | 'actions'
+
+/**
+ * One prop of a data node that names a field. `path` is where the key sits
+ * in props, such as `['sort', 'field']`. `types` lists the field types it
+ * fits (undefined: any type). `many` means the prop is a list of keys.
+ * `system` lets it name `_createdAt` or `_updatedAt`. `writes` means the
+ * node's controls change this field, so it must be the dataset's own field.
+ */
+export type Binding = {
+  path: readonly string[]
+  types?: readonly FieldType[]
+  many?: boolean
+  system?: boolean
+  writes?: boolean
+}
 
 type ChildRule = { min: number; max: number; kinds?: readonly string[] }
 
@@ -30,6 +46,12 @@ export type KindSpec = {
   children?: ChildRule
   /** Inputs only: the field types the input fits. */
   binds?: readonly FieldType[]
+  /** Data nodes only: the props that name fields. */
+  bindings?: readonly Binding[]
+  /** Data nodes only: the node may read another widget with `source`. */
+  sourced?: boolean
+  /** The only kinds this kind may sit directly under. */
+  parents?: readonly string[]
   example: Record<string, unknown>
 }
 
@@ -80,6 +102,360 @@ function inputSpec(
     example: { kind, props: example },
   }
 }
+
+
+/** A field key, or `_createdAt` / `_updatedAt` where a prop allows it. */
+const BIND_KEY = /^(?:[a-z][a-z0-9_]{0,39}|_createdAt|_updatedAt)$/
+
+const bindKey = (what: string) =>
+  z.string().regex(BIND_KEY).describe(`The key of the field ${what}.`)
+
+export const FILTER_OPS = [
+  'equals',
+  'not_equals',
+  'contains',
+  'at_least',
+  'at_most',
+  'is_set',
+  'is_empty',
+  'today',
+  'this_week',
+  'this_month',
+  'upcoming',
+  'past',
+] as const
+
+/** Filter operations that compare with `value`. */
+export const VALUE_OPS: ReadonlySet<string> = new Set(['equals', 'not_equals', 'contains', 'at_least', 'at_most'])
+/** Filter operations that read a date relative to today. */
+export const DATE_OPS: ReadonlySet<string> = new Set(['today', 'this_week', 'this_month', 'upcoming', 'past'])
+
+const filterProp = z
+  .array(
+    z
+      .object({
+        field: bindKey('to test'),
+        is: z
+          .enum(FILTER_OPS)
+          .describe(
+            'equals, not_equals, contains (text or multi_select), at_least and at_most (number, date, time, datetime) take value. is_set, is_empty, and the date tests today, this_week (Monday to Sunday), this_month, upcoming (today or later), and past (before today) take none.',
+          ),
+        value: z.union([z.string().max(200), z.number(), z.boolean()]).optional(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(5)
+  .optional()
+  .describe('Show only rows that pass every test.')
+
+const sourceProp = z
+  .string()
+  .regex(WIDGET_ID_PATTERN)
+  .optional()
+  .describe(
+    "Another widget's id, to read its rows instead of this view's own. A node with source is read-only: it never changes that widget's rows. Field keys then name that widget's fields.",
+  )
+
+const titleProp = z.string().min(1).max(80).optional().describe('A heading shown above the node. Agents and screen readers also name the node by it.')
+
+const sortProp = z
+  .object({ field: bindKey('to sort by'), dir: z.enum(['asc', 'desc']).default('asc') })
+  .strict()
+  .optional()
+
+const limitProp = z.number().int().min(1).max(50).optional().describe('Show at most this many rows, after filter and sort.')
+
+const detailFields = (max: number) =>
+  z.array(bindKey('to show as detail')).max(max).optional().describe('Fields shown under the title.')
+
+export const AGGREGATES = ['count', 'sum', 'avg', 'min', 'max'] as const
+
+/** Kinds that hold the rows a row_menu or pagination acts on. */
+const ROW_HOLDERS = ['list', 'grid_table', 'tree'] as const
+
+const DATA_KINDS: readonly KindSpec[] = [
+  {
+    kind: 'text',
+    group: 'data',
+    purpose: 'Formatted text: headings, lists, bold, and links, written in markdown.',
+    props: z.object({ markdown: z.string().min(1).max(4000) }).strict(),
+    example: { kind: 'text', props: { markdown: '**Out of office** this month.' } },
+  },
+  {
+    kind: 'stat',
+    group: 'data',
+    purpose:
+      'One number from the rows, with a label: a count, or the sum, average, lowest, or highest of a field. min and max also fit date fields, such as the next interview.',
+    props: z
+      .object({
+        label: z.string().min(1).max(60),
+        aggregate: z.enum(AGGREGATES).default('count'),
+        field: bindKey('to add up. Not needed for count').optional(),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [{ path: ['field'], types: ['number', 'date', 'datetime', 'time'], system: true }],
+    sourced: true,
+    example: {
+      kind: 'stat',
+      props: { label: 'Applied this week', aggregate: 'count', filter: [{ field: 'applied_on', is: 'this_week' }] },
+    },
+  },
+  {
+    kind: 'meter',
+    group: 'data',
+    purpose:
+      'A bar that shows how far a number is between min and max. Without max, a count shows how many rows pass the filter out of all rows, such as tasks done.',
+    props: z
+      .object({
+        label: z.string().min(1).max(60),
+        aggregate: z.enum(AGGREGATES).default('count'),
+        field: bindKey('to add up. Not needed for count').optional(),
+        min: z.number().default(0),
+        max: z.number().optional().describe('The full value. Needed unless aggregate is count.'),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [{ path: ['field'], types: ['number'] }],
+    sourced: true,
+    example: {
+      kind: 'meter',
+      props: { label: 'Tasks done', aggregate: 'count', filter: [{ field: 'done', is: 'equals', value: true }] },
+    },
+  },
+  {
+    kind: 'list',
+    group: 'data',
+    purpose:
+      'Rows as a list: a title and up to 4 details each, with an optional search box. Children: row_menu for actions on each row, pagination to show rows a page at a time.',
+    props: z
+      .object({
+        title: titleProp,
+        titleField: bindKey('shown as each row\'s title'),
+        detailFields: detailFields(4),
+        search: z.boolean().default(false).describe('true adds a search box.'),
+        sort: sortProp,
+        limit: limitProp,
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    children: { min: 0, max: 2, kinds: ['row_menu', 'pagination'] },
+    bindings: [
+      { path: ['titleField'], system: true },
+      { path: ['detailFields'], many: true, system: true },
+      { path: ['sort', 'field'], system: true },
+    ],
+    sourced: true,
+    example: {
+      kind: 'list',
+      props: {
+        title: 'Next interviews',
+        titleField: 'company',
+        detailFields: ['interview_on'],
+        sort: { field: 'interview_on', dir: 'asc' },
+        limit: 5,
+        filter: [{ field: 'interview_on', is: 'upcoming' }],
+      },
+    },
+  },
+  {
+    kind: 'grid_table',
+    group: 'data',
+    purpose:
+      'Rows as a table whose cells people and agents edit like a spreadsheet, with copy and paste. Children: row_menu, pagination.',
+    props: z
+      .object({
+        title: titleProp,
+        columns: z.array(bindKey('shown as a column')).min(1).max(20).optional().describe('Column fields in order. Omit for every field.'),
+        editable: z.boolean().default(true).describe('false shows the cells without editing.'),
+        sort: sortProp,
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    children: { min: 0, max: 2, kinds: ['row_menu', 'pagination'] },
+    bindings: [
+      { path: ['columns'], many: true },
+      { path: ['sort', 'field'], system: true },
+    ],
+    sourced: true,
+    example: { kind: 'grid_table', props: { columns: ['name', 'role', 'email'] } },
+  },
+  {
+    kind: 'tree',
+    group: 'data',
+    purpose:
+      'Rows nested under other rows, such as tasks under rooms. parentField is a reference field to the same rows (target "self"); a row without a parent is at the top. People drag a row onto another to nest it, or use Enter and the arrow keys. With checkField, each row has a checkbox. Child: row_menu.',
+    props: z
+      .object({
+        title: titleProp,
+        titleField: bindKey('shown as each row\'s name'),
+        parentField: bindKey('that holds the parent row (a reference field with target "self")'),
+        checkField: bindKey('checked for done (a boolean field)').optional(),
+        detailFields: detailFields(3),
+        source: sourceProp,
+      })
+      .strict(),
+    children: { min: 0, max: 1, kinds: ['row_menu'] },
+    bindings: [
+      { path: ['titleField'] },
+      { path: ['parentField'], types: ['reference'], writes: true },
+      { path: ['checkField'], types: ['boolean'], writes: true },
+      { path: ['detailFields'], many: true, system: true },
+    ],
+    sourced: true,
+    example: {
+      kind: 'tree',
+      props: { title: 'Renovation', titleField: 'name', parentField: 'parent', checkField: 'done' },
+    },
+  },
+  {
+    kind: 'calendar',
+    group: 'data',
+    purpose:
+      'A month of days with each row on its date. With endField, a row covers every day from dateField to endField, such as time off. People drag a row to another day, or pick it up with Enter and move it with the arrow keys. The month shown is not saved.',
+    props: z
+      .object({
+        title: titleProp,
+        dateField: bindKey('that holds each row\'s date (date or datetime)'),
+        endField: bindKey('that holds the last day, for rows that cover several days').optional(),
+        titleField: bindKey('shown on each day'),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['dateField'], types: ['date', 'datetime'], writes: true },
+      { path: ['endField'], types: ['date', 'datetime'], writes: true },
+      { path: ['titleField'] },
+    ],
+    sourced: true,
+    example: {
+      kind: 'calendar',
+      props: { title: 'Who is out', dateField: 'start', endField: 'end', titleField: 'person' },
+    },
+  },
+  {
+    kind: 'timeline',
+    group: 'data',
+    purpose: 'Rows in date order along a line, each with a title and details. Read only.',
+    props: z
+      .object({
+        title: titleProp,
+        dateField: bindKey('that orders the rows (date or datetime)'),
+        titleField: bindKey('shown as each event\'s title'),
+        detailFields: detailFields(3),
+        dir: z.enum(['asc', 'desc']).default('asc').describe('asc: oldest first.'),
+        limit: limitProp,
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['dateField'], types: ['date', 'datetime'], system: true },
+      { path: ['titleField'], system: true },
+      { path: ['detailFields'], many: true, system: true },
+    ],
+    sourced: true,
+    example: {
+      kind: 'timeline',
+      props: { title: 'Interviews', dateField: 'interview_on', titleField: 'company', detailFields: ['stage'] },
+    },
+  },
+  {
+    kind: 'chart',
+    group: 'data',
+    purpose:
+      'A line, bar, area, or pie chart of the rows, like the chart widget. aggregate count counts rows per x value and needs no yFields.',
+    props: z
+      .object({
+        title: titleProp,
+        chartType: z.enum(['line', 'bar', 'area', 'pie']).default('bar'),
+        xField: bindKey('along the x axis, or the slices of a pie'),
+        yFields: z.array(bindKey('to plot')).min(1).max(4).optional().describe('Number fields to plot. Not needed for count.'),
+        aggregate: z.enum(['none', 'sum', 'count', 'avg']).default('none'),
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['xField'], system: true },
+      { path: ['yFields'], many: true, types: ['number'] },
+    ],
+    sourced: true,
+    example: { kind: 'chart', props: { title: 'By status', chartType: 'bar', xField: 'status', aggregate: 'count' } },
+  },
+  {
+    kind: 'avatar',
+    group: 'data',
+    purpose: 'A row of people: a picture (or initials) and a name for each row.',
+    props: z
+      .object({
+        title: titleProp,
+        nameField: bindKey('that holds the person\'s name'),
+        imageField: bindKey('that holds a picture link (a url field)').optional(),
+        detailField: bindKey('shown under the name').optional(),
+        limit: limitProp,
+        source: sourceProp,
+        filter: filterProp,
+      })
+      .strict(),
+    bindings: [
+      { path: ['nameField'], types: ['text', 'select'] },
+      { path: ['imageField'], types: ['url'] },
+      { path: ['detailField'] },
+    ],
+    sourced: true,
+    example: { kind: 'avatar', props: { title: 'Team', nameField: 'name', detailField: 'role' } },
+  },
+]
+
+const ACTION_KINDS: readonly KindSpec[] = [
+  {
+    kind: 'row_menu',
+    group: 'actions',
+    purpose:
+      'A menu on each row of its parent list, grid_table, or tree: duplicate the row, or delete it. Delete always asks the person first, so act cannot press it; use delete_rows instead.',
+    props: z
+      .object({
+        actions: z.array(z.enum(['duplicate', 'delete'])).min(1).max(2).default(['duplicate', 'delete']),
+      })
+      .strict(),
+    parents: ROW_HOLDERS,
+    example: { kind: 'row_menu', props: { actions: ['duplicate', 'delete'] } },
+  },
+  {
+    kind: 'confirm',
+    group: 'actions',
+    purpose:
+      'Wraps one submit so it asks the person first, with your title and text. A confirmed submit needs a person, so act cannot press it; use the minted tool or add_rows instead. Every delete already asks.',
+    props: z
+      .object({
+        title: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+        confirmLabel: z.string().min(1).max(30).default('Confirm'),
+      })
+      .strict(),
+    children: { min: 1, max: 1, kinds: ['submit'] },
+    example: {
+      kind: 'confirm',
+      props: { title: 'Send the order?', confirmLabel: 'Send' },
+      children: [{ kind: 'submit', props: { label: 'Send order' } }],
+    },
+  },
+  {
+    kind: 'pagination',
+    group: 'actions',
+    purpose: 'Shows the rows of its parent list or grid_table a page at a time, with page buttons. The page shown is not saved.',
+    props: z.object({ pageSize: z.number().int().min(5).max(50).default(10) }).strict(),
+    parents: ['list', 'grid_table'],
+    example: { kind: 'pagination', props: { pageSize: 10 } },
+  },
+]
 
 /** Kinds a toolbar may hold: the ones that join its arrow-key movement. */
 const TOOLBAR_CHILDREN = ['submit', 'toggle', 'separator'] as const
@@ -252,6 +628,7 @@ export const CATALOG: readonly KindSpec[] = [
     props: z.object({ orientation: z.enum(['horizontal', 'vertical']).default('horizontal') }).strict(),
     example: { kind: 'separator', props: {} },
   },
+  ...DATA_KINDS,
   inputSpec('text_input', 'One line of text.', ['text', 'url'], { field: 'name' }, { placeholder }),
   inputSpec('textarea', 'Several lines of text.', ['text'], { field: 'notes' }, { placeholder }),
   inputSpec('number_input', 'A number, typed or stepped.', ['number'], { field: 'budget' }),
@@ -318,6 +695,7 @@ export const CATALOG: readonly KindSpec[] = [
       .strict(),
     example: { kind: 'submit', props: { label: 'Add client' } },
   },
+  ...ACTION_KINDS,
 ]
 
 export const NODE_KINDS = CATALOG.map((spec) => spec.kind)
@@ -332,13 +710,120 @@ export function isInputKind(kind: string): boolean {
   return SPECS.get(kind)?.group === 'inputs'
 }
 
+export function isDataKind(kind: string): boolean {
+  return SPECS.get(kind)?.group === 'data'
+}
+
+function valueAt(props: Record<string, unknown>, path: readonly string[]): unknown {
+  let value: unknown = props
+  for (const part of path) {
+    if (typeof value !== 'object' || value === null) return undefined
+    value = (value as Record<string, unknown>)[part]
+  }
+  return value
+}
+
+function withValueAt(
+  props: Record<string, unknown>,
+  path: readonly string[],
+  value: unknown,
+): Record<string, unknown> {
+  const [head, ...rest] = path
+  if (rest.length === 0) return { ...props, [head]: value }
+  const inner = props[head]
+  if (typeof inner !== 'object' || inner === null) return props
+  return { ...props, [head]: withValueAt(inner as Record<string, unknown>, rest, value) }
+}
+
+/** One field key a node names, with the field types that fit there. */
+export type NodeUse = {
+  key: string
+  /** Undefined: any type fits. */
+  types?: readonly FieldType[]
+  /** Where the key sits, from the node, such as `props.sort.field`. */
+  path: string
+  /** The key may be `_createdAt` or `_updatedAt`. */
+  system?: boolean
+  /** The node's controls change this field. */
+  writes?: boolean
+}
+
+/** The field types a binding fits on this node, which can depend on its aggregate. */
+function bindingTypes(node: ViewNode, binding: Binding): readonly FieldType[] | undefined {
+  const aggregate = node.props.aggregate
+  if (node.kind === 'stat' && binding.path[0] === 'field') {
+    if (aggregate === 'count') return undefined
+    if (aggregate === 'sum' || aggregate === 'avg') return ['number']
+  }
+  if (node.kind === 'meter' && aggregate === 'count') return undefined
+  if (node.kind === 'chart' && binding.path[0] === 'yFields' && aggregate === 'count') return undefined
+  return binding.types
+}
+
+/** Every field key a node names: an input's field, a data node's bindings, and its filter tests. */
+export function nodeUses(node: ViewNode): NodeUse[] {
+  const spec = SPECS.get(node.kind)
+  if (!spec) return []
+  const uses: NodeUse[] = []
+  if (spec.group === 'inputs' && typeof node.props.field === 'string') {
+    uses.push({ key: node.props.field, types: spec.binds, path: 'props.field', writes: true })
+  }
+  for (const binding of spec.bindings ?? []) {
+    const value = valueAt(node.props, binding.path)
+    const at = `props.${binding.path.join('.')}`
+    const use = { types: bindingTypes(node, binding), system: binding.system, writes: binding.writes }
+    if (binding.many && Array.isArray(value)) {
+      value.forEach((key, index) => {
+        if (typeof key === 'string') uses.push({ key, path: `${at}[${index}]`, ...use })
+      })
+    } else if (typeof value === 'string') {
+      uses.push({ key: value, path: at, ...use })
+    }
+  }
+  const filter = node.props.filter
+  if (Array.isArray(filter)) {
+    filter.forEach((clause, index) => {
+      const key = (clause as { field?: unknown }).field
+      if (typeof key === 'string') uses.push({ key, path: `props.filter[${index}].field`, system: true })
+    })
+  }
+  return uses
+}
+
+/** The node with every field key it names renamed (old key → new key). */
+function renameNodeBindings(node: ViewNode, renames: ReadonlyMap<string, string>): Record<string, unknown> {
+  const spec = SPECS.get(node.kind)
+  const rename = (key: unknown) => (typeof key === 'string' ? (renames.get(key) ?? key) : key)
+  let props = node.props
+  if (spec?.group === 'inputs' && typeof props.field === 'string') props = { ...props, field: rename(props.field) }
+  for (const binding of spec?.bindings ?? []) {
+    const value = valueAt(props, binding.path)
+    if (value === undefined) continue
+    props = withValueAt(props, binding.path, Array.isArray(value) ? value.map(rename) : rename(value))
+  }
+  if (Array.isArray(props.filter)) {
+    props = {
+      ...props,
+      filter: (props.filter as Array<Record<string, unknown>>).map((clause) => ({ ...clause, field: rename(clause.field) })),
+    }
+  }
+  return props
+}
+
+/** What a tree is checked against beyond its own fields: the board, for nodes with `source`. */
+export type TreeContext = {
+  widgets: readonly Widget[]
+  /** The view's own id, when it exists already. */
+  viewId?: string
+}
+
 /** The JSON Schema of a kind's props, as describe_catalog and errors show it. */
 export function propsJsonSchema(spec: KindSpec): unknown {
   return z.toJSONSchema(spec.props, { target: 'draft-7', reused: 'inline', io: 'input' })
 }
 
 export type TreeIssue = {
-  code: 'INVALID_CONFIG' | 'FIELD_NOT_FOUND'
+  code: 'INVALID_CONFIG' | 'FIELD_NOT_FOUND' | 'WIDGET_NOT_FOUND'
   message: string
   /** Where the problem is, such as `tree.children[2].props.field`. */
   path: string
@@ -373,13 +858,20 @@ type NormalizeState = { count: number; ids: Set<string> }
  */
 export function normalizeTree(
   raw: unknown,
-  options: { path?: string; taken?: ReadonlySet<string>; depth?: number; countBefore?: number } = {},
+  options: {
+    path?: string
+    taken?: ReadonlySet<string>
+    depth?: number
+    countBefore?: number
+    /** The kind of the node that will hold `raw`, for kinds that need a certain parent. */
+    parentKind?: string
+  } = {},
 ): { ok: true; tree: ViewNode } | { ok: false; issue: TreeIssue } {
   const state: NormalizeState = {
     count: options.countBefore ?? 0,
     ids: new Set(options.taken ?? []),
   }
-  const result = normalizeNode(raw, options.path ?? 'tree', options.depth ?? 1, state)
+  const result = normalizeNode(raw, options.path ?? 'tree', options.depth ?? 1, state, options.parentKind)
   return 'issue' in result ? { ok: false, issue: result.issue } : { ok: true, tree: result.node }
 }
 
@@ -388,6 +880,7 @@ function normalizeNode(
   path: string,
   depth: number,
   state: NormalizeState,
+  parentKind: string | undefined,
 ): { node: ViewNode } | { issue: TreeIssue } {
   const fail = (message: string, at = path, extra: Partial<TreeIssue> = {}) => ({
     issue: { code: 'INVALID_CONFIG' as const, message, path: at, ...extra },
@@ -407,6 +900,12 @@ function normalizeNode(
   if (!spec) {
     return fail(
       `Unknown node kind "${raw.kind}". Kinds: ${NODE_KINDS.join(', ')}. Call describe_catalog.`,
+      `${path}.kind`,
+    )
+  }
+  if (spec.parents && (parentKind === undefined || !spec.parents.includes(parentKind))) {
+    return fail(
+      `A ${spec.kind} node goes directly inside ${spec.parents.join(', or ')}${parentKind ? `, not inside ${parentKind}` : ', not at the top of the tree'}.`,
       `${path}.kind`,
     )
   }
@@ -452,6 +951,7 @@ function normalizeNode(
     }
     return { node }
   }
+  if (raw.children === undefined && rule.min === 0) return { node }
   if (!Array.isArray(raw.children)) {
     return fail(
       `A ${spec.kind} node needs children: ${rule.min === rule.max ? rule.min : `${rule.min} to ${rule.max}`}.`,
@@ -459,6 +959,7 @@ function normalizeNode(
       { nodeId: id },
     )
   }
+  if (raw.children.length === 0 && rule.min === 0) return { node }
   if (raw.children.length < rule.min || raw.children.length > rule.max) {
     return fail(
       `A ${spec.kind} node takes ${rule.min === rule.max ? rule.min : `${rule.min} to ${rule.max}`} children, not ${raw.children.length}.`,
@@ -475,7 +976,7 @@ function normalizeNode(
         `${childPath}.kind`,
       )
     }
-    const result = normalizeNode(child, childPath, depth + 1, state)
+    const result = normalizeNode(child, childPath, depth + 1, state, spec.kind)
     if ('issue' in result) return result
     children.push(result.node)
   }
@@ -547,7 +1048,7 @@ function fieldName(field: Field): string {
  * Checks a normalized tree against the view's fields. Returns every
  * problem, first one first. An empty list means the tree is valid.
  */
-export function checkTree(tree: ViewNode, fields: readonly Field[]): TreeIssue[] {
+export function checkTree(tree: ViewNode, fields: readonly Field[], context?: TreeContext): TreeIssue[] {
   const issues: TreeIssue[] = []
   const lookup = fieldsByKey([...fields])
   const entries = walkTree(tree)
@@ -555,6 +1056,24 @@ export function checkTree(tree: ViewNode, fields: readonly Field[]): TreeIssue[]
     const { node, path } = entry
     const fail = (message: string, at = path, extra: Partial<TreeIssue> = {}) =>
       issues.push({ code: 'INVALID_CONFIG', message, path: at, nodeId: node.id, ...extra })
+    if (isDataKind(node.kind)) {
+      issues.push(...checkDataNode(entry, fields, context))
+    }
+    if ((node.kind === 'list' || node.kind === 'grid_table' || node.kind === 'tree') && node.children) {
+      const seen = new Set<string>()
+      node.children.forEach((child, index) => {
+        if (seen.has(child.kind)) {
+          fail(`A ${node.kind} takes one ${child.kind} at most.`, `${path}.children[${index}]`)
+        }
+        seen.add(child.kind)
+        if (child.kind === 'row_menu' && typeof node.props.source === 'string') {
+          fail(
+            `This ${node.kind} reads another widget with source, so it is read-only and cannot have a row_menu. Remove the row_menu, or leave out source to show this view's own rows.`,
+            `${path}.children[${index}]`,
+          )
+        }
+      })
+    }
     const labels = node.props.labels as string[] | undefined
     if (labels && node.children) {
       if (labels.length !== node.children.length) {
@@ -683,6 +1202,162 @@ export function checkTree(tree: ViewNode, fields: readonly Field[]): TreeIssue[]
   return issues
 }
 
+const FILTER_VALUE_TYPES: Record<string, readonly FieldType[]> = {
+  contains: ['text', 'url', 'multi_select'],
+  at_least: ['number', 'date', 'time', 'datetime'],
+  at_most: ['number', 'date', 'time', 'datetime'],
+}
+
+/**
+ * Checks one data node against the fields it reads: its own view's, or
+ * with `source`, the source widget's. Without a context, a node with
+ * `source` is not checked, since its fields are not known.
+ */
+function checkDataNode(entry: NodeEntry, ownFields: readonly Field[], context?: TreeContext): TreeIssue[] {
+  const { node, path } = entry
+  const issues: TreeIssue[] = []
+  const fail = (message: string, at: string, extra: Partial<TreeIssue> = {}) =>
+    issues.push({ code: 'INVALID_CONFIG', message, path: at, nodeId: node.id, ...extra })
+  const source = typeof node.props.source === 'string' ? node.props.source : undefined
+  let fields = ownFields
+  let where = 'this view'
+  let ownerId = context?.viewId
+  if (source !== undefined) {
+    if (!context) return issues
+    if (source === context.viewId) {
+      fail("source names this view itself. Leave source out to show this view's own rows.", `${path}.props.source`)
+      return issues
+    }
+    const widget = context.widgets.find((candidate) => candidate.id === source)
+    if (!widget) {
+      issues.push({
+        code: 'WIDGET_NOT_FOUND',
+        message: `source "${source}" is not a widget on this board. Widgets: ${context.widgets.map((candidate) => `${candidate.id} (“${candidate.title}”)`).join(', ') || 'none'}.`,
+        path: `${path}.props.source`,
+        nodeId: node.id,
+      })
+      return issues
+    }
+    const dataset = datasetOf(widget, context.widgets)
+    if (!dataset) {
+      fail(`source names “${widget.title}”, a note, which has no rows.`, `${path}.props.source`)
+      return issues
+    }
+    fields = dataset.fields
+    where = `“${widget.title}”`
+    ownerId = widget.id
+  }
+  const lookup = fieldsByKey([...fields])
+  const uses = nodeUses(node)
+  // Own fields are dependents of this view's bind_data; a source's fields are not.
+  const own = (key: string) => (source === undefined ? { uses: [key] } : {})
+  const fieldList = fields.map((field) => field.key).join(', ') || 'none'
+  for (const use of uses) {
+    const at = `${path}.${use.path}`
+    if (use.key.startsWith('_')) {
+      if (!use.system || !(use.key in SYSTEM_FIELDS)) {
+        fail(`${node.kind} cannot use "${use.key}" here. Use one of ${where}'s fields: ${fieldList}.`, at)
+      }
+      continue
+    }
+    const field = lookup.get(use.key)
+    if (!field) {
+      issues.push({
+        code: 'FIELD_NOT_FOUND',
+        message: `${node.kind} uses field "${use.key}", which ${where} does not have. Fields: ${fieldList}.${source === undefined ? ' Pass it in fields, or bind_data first.' : ''}`,
+        path: at,
+        nodeId: node.id,
+        ...own(use.key),
+      })
+      continue
+    }
+    if (use.types && !use.types.includes(field.type)) {
+      fail(`${node.kind} needs ${use.types.join(' or ')} here, but ${fieldName(field)} is ${field.type}.`, at, own(use.key))
+    }
+  }
+
+  const props = node.props
+  const aggregate = props.aggregate
+  if ((node.kind === 'stat' || node.kind === 'meter') && aggregate !== 'count' && props.field === undefined) {
+    fail(`A ${node.kind} with aggregate ${String(aggregate)} needs field: the number field to add up.`, `${path}.props.field`)
+  }
+  if (node.kind === 'meter') {
+    if (aggregate !== 'count' && props.max === undefined) {
+      fail('A meter needs max, unless its aggregate is count.', `${path}.props.max`)
+    }
+    if (typeof props.max === 'number' && !(props.max > (props.min as number))) {
+      fail('A meter needs max greater than min.', `${path}.props.max`)
+    }
+  }
+  if (node.kind === 'chart' && aggregate !== 'count' && props.yFields === undefined) {
+    fail('A chart needs yFields, unless its aggregate is count.', `${path}.props.yFields`)
+  }
+  if (node.kind === 'tree') {
+    const parent = lookup.get(String(props.parentField))
+    if (parent?.type === 'reference') {
+      const self = parent.target === 'self' || (ownerId !== undefined && parent.target === ownerId)
+      if (!self) {
+        fail(`parentField must point to rows of the same dataset (target "self"), but ${fieldName(parent)} points to another widget.`, `${path}.props.parentField`, own(parent.key))
+      } else if (parent.multiple) {
+        fail(`parentField holds one parent, but ${fieldName(parent)} has multiple: true.`, `${path}.props.parentField`, own(parent.key))
+      }
+    }
+  }
+  if (node.kind === 'calendar' && typeof props.endField === 'string') {
+    const start = lookup.get(String(props.dateField))
+    const end = lookup.get(props.endField)
+    if (start && end && start.type !== end.type) {
+      fail(`endField must have the same type as dateField (${start.type}), but ${fieldName(end)} is ${end.type}.`, `${path}.props.endField`)
+    }
+  }
+  if (Array.isArray(props.filter)) {
+    ;(props.filter as Array<{ field: string; is: string; value?: unknown }>).forEach((clause, index) => {
+      const at = `${path}.props.filter[${index}]`
+      const field = clause.field.startsWith('_') ? SYSTEM_FIELDS[clause.field] : lookup.get(clause.field)
+      if (VALUE_OPS.has(clause.is) && clause.value === undefined) {
+        fail(`The test ${clause.is} needs a value.`, `${at}.value`)
+        return
+      }
+      if (!VALUE_OPS.has(clause.is) && clause.value !== undefined) {
+        fail(`The test ${clause.is} takes no value. Leave value out.`, `${at}.value`)
+        return
+      }
+      if (!field) return
+      if (DATE_OPS.has(clause.is) && field.type !== 'date' && field.type !== 'datetime') {
+        fail(`The test ${clause.is} needs a date or datetime field, but ${fieldName(field)} is ${field.type}.`, `${at}.is`)
+        return
+      }
+      const fits = FILTER_VALUE_TYPES[clause.is]
+      if (fits && !fits.includes(field.type)) {
+        fail(`The test ${clause.is} needs a ${fits.join(', ')} field, but ${fieldName(field)} is ${field.type}.`, `${at}.is`)
+        return
+      }
+      if (clause.is === 'equals' || clause.is === 'not_equals') {
+        const issue = filterValueIssue(field, clause.value)
+        if (issue) fail(issue, `${at}.value`)
+      }
+    })
+  }
+  return issues
+}
+
+/** Why a filter value can never match the field, or undefined when it can. */
+function filterValueIssue(field: Field, value: unknown): string | undefined {
+  switch (field.type) {
+    case 'number':
+      return typeof value === 'number' ? undefined : `${fieldName(field)} holds numbers, so value must be a number.`
+    case 'boolean':
+      return typeof value === 'boolean' ? undefined : `${fieldName(field)} is yes or no, so value must be true or false.`
+    case 'select':
+    case 'multi_select':
+      return typeof value === 'string' && (field.options ?? []).includes(value)
+        ? undefined
+        : `value must be one of ${fieldName(field)}'s options: ${(field.options ?? []).join(', ')}.`
+    default:
+      return typeof value === 'string' ? undefined : `${fieldName(field)} holds text, so value must be a string.`
+  }
+}
+
 function suggestKinds(type: FieldType): string {
   const kinds = CATALOG.filter((spec) => spec.binds?.includes(type)).map((spec) => spec.kind)
   return kinds.length > 0 ? `For a ${type} field use ${kinds.join(', ')}.` : ''
@@ -692,10 +1367,11 @@ function suggestKinds(type: FieldType): string {
 export function validateTree(
   raw: unknown,
   fields: readonly Field[],
+  context?: TreeContext,
 ): { ok: true; tree: ViewNode } | { ok: false; issue: TreeIssue } {
   const normalized = normalizeTree(raw)
   if (!normalized.ok) return normalized
-  const [issue] = checkTree(normalized.tree, fields)
+  const [issue] = checkTree(normalized.tree, fields, context)
   return issue ? { ok: false, issue } : normalized
 }
 
@@ -712,32 +1388,42 @@ export function nodeIdsByPath(tree: ViewNode): Record<string, string> {
   return Object.fromEntries(walkTree(tree).map((entry) => [entry.path, entry.node.id]))
 }
 
-/** The same tree with each input's field renamed (old key → new key). */
-export function renameTreeFields(tree: ViewNode, renames: ReadonlyMap<string, string>): ViewNode {
-  const field = tree.props.field
-  const props =
-    typeof field === 'string' && renames.has(field)
-      ? { ...tree.props, field: renames.get(field) }
-      : tree.props
+/**
+ * The same tree with field keys renamed (old key → new key), on the nodes
+ * that read one dataset: the view's own (`sourceId` undefined), or the
+ * nodes whose `source` is `sourceId`.
+ */
+export function renameTreeFields(
+  tree: ViewNode,
+  renames: ReadonlyMap<string, string>,
+  sourceId?: string,
+): ViewNode {
+  const reads = (tree.props.source as string | undefined) === sourceId
   return {
     ...tree,
-    props,
-    ...(tree.children ? { children: tree.children.map((child) => renameTreeFields(child, renames)) } : {}),
+    props: reads && renames.size > 0 ? renameNodeBindings(tree, renames) : tree.props,
+    ...(tree.children ? { children: tree.children.map((child) => renameTreeFields(child, renames, sourceId)) } : {}),
   }
 }
 
-/** Field keys the tree's inputs bind. */
+/** Whether any node reads widget `sourceId` with `source`. */
+export function readsSource(tree: ViewNode, sourceId: string): boolean {
+  return walkTree(tree).some((entry) => entry.node.props.source === sourceId)
+}
+
+/** Field keys of the view's own dataset that its nodes use. */
 export function fieldsUsed(tree: ViewNode): string[] {
   return [
     ...new Set(
       walkTree(tree)
-        .filter((entry) => isInputKind(entry.node.kind))
-        .map((entry) => entry.node.props.field as string),
+        .filter((entry) => entry.node.props.source === undefined)
+        .flatMap((entry) => nodeUses(entry.node).map((use) => use.key))
+        .filter((key) => !key.startsWith('_')),
     ),
   ]
 }
 
-/** Widget ids that nodes read with `source`. No Stage 3 kind has `source` yet. */
+/** Widget ids that nodes read with `source`. */
 export function sourcesRead(tree: ViewNode): string[] {
   return [
     ...new Set(
@@ -771,6 +1457,14 @@ export function outlineTree(tree: ViewNode, fields: readonly Field[]): string[] 
       parts.push(`field ${key}${field ? ` (“${field.label}”, ${field.type}${field.required ? ', required' : ''})` : ' (missing)'}`)
     }
     if (node.kind === 'submit') parts.push(`“${String(node.props.label)}”`)
+    if (typeof node.props.label === 'string' && (node.kind === 'stat' || node.kind === 'meter')) {
+      parts.push(`“${node.props.label}”`)
+    }
+    if (isDataKind(node.kind)) {
+      const reads = typeof node.props.source === 'string' ? `reads ${node.props.source} (read-only)` : 'reads this view'
+      const keys = nodeUses(node).map((use) => use.key)
+      parts.push(keys.length > 0 ? `${reads}: ${[...new Set(keys)].join(', ')}` : reads)
+    }
     return `${indent}${parts.join(' ')}`
   })
 }

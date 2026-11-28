@@ -228,10 +228,18 @@ describe('describe_catalog', () => {
   it('lists every kind with its props schema and tells agents to read act names first', async () => {
     const result = await executeTool(describeCatalog, {})
     const groups = result.groups as Array<{ group: string; kinds: Array<{ kind: string; props: unknown }> }>
-    expect(groups.map((entry) => entry.group)).toEqual(['layout', 'inputs', 'actions'])
+    expect(groups.map((entry) => entry.group)).toEqual(['layout', 'data', 'inputs', 'actions'])
     const kinds = groups.flatMap((entry) => entry.kinds.map((spec) => spec.kind))
     for (const entry of groups.flatMap((group) => group.kinds)) expect(entry.props).toBeTypeOf('object')
     expect(kinds).toEqual(expect.arrayContaining(['steps', 'tabs', 'text_input', 'combobox', 'submit']))
+    // Stage 4: the data display nodes and their actions.
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        'text', 'stat', 'meter', 'list', 'grid_table', 'tree', 'calendar', 'timeline', 'chart', 'avatar',
+        'row_menu', 'confirm', 'pagination',
+      ]),
+    )
+    expect(kinds).not.toContain('schedule')
     expect(kinds).not.toContain('mention_text')
     expect(String(result.operate)).toMatch(/snapshot or query/)
     expect(String(result.operate)).toMatch(/do not guess/)

@@ -19,6 +19,13 @@ import {
 import type { ChartConfig } from '../model/types'
 import type { ChartDatum } from './chartData'
 
+/*
+ * A chart waits this long after its box changes size before it draws again.
+ * Without the wait, a large window resize can make the chart measure and
+ * redraw in a loop until React stops the page.
+ */
+const RESIZE_WAIT_MS = 50
+
 type ChartRendererProps = {
   chartType: ChartConfig['chartType']
   data: ChartDatum[]
@@ -49,7 +56,7 @@ export default function ChartRenderer({
   if (chartType === 'pie') {
     const dataKey = yFields[0]
     return (
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
         <PieChart>
           <Pie
             data={data}
@@ -73,7 +80,7 @@ export default function ChartRenderer({
 
   if (chartType === 'line') {
     return (
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
         <LineChart data={data}>
           <CartesianGrid stroke={gridColor} />
           <XAxis dataKey="__label" stroke={axisColor} />
@@ -95,7 +102,7 @@ export default function ChartRenderer({
 
   if (chartType === 'area') {
     return (
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
         <AreaChart data={data}>
           <CartesianGrid stroke={gridColor} />
           <XAxis dataKey="__label" stroke={axisColor} />
@@ -117,7 +124,7 @@ export default function ChartRenderer({
   }
 
   return (
-    <ResponsiveContainer width="100%" height="100%">
+    <ResponsiveContainer width="100%" height="100%" debounce={RESIZE_WAIT_MS}>
       <BarChart data={data}>
         <CartesianGrid stroke={gridColor} />
         <XAxis dataKey="__label" stroke={axisColor} />

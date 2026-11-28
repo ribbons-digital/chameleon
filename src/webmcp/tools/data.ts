@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { brokenDependents } from '../../model/dependents'
+import { brokenDependents, dependentNames } from '../../model/dependents'
 import { bindFieldSchema, parseRowValues, type RowIssue } from '../../model/fields'
 import { LIMITS } from '../../model/limits'
 import { migrateRows, uniqueFieldKeys } from '../../model/migrate'
@@ -8,8 +8,8 @@ import {
   clearReferences,
   referenceContext,
 } from '../../model/references'
-import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, ViewConfig, Widget } from '../../model/types'
-import { brokenViewNodes } from '../../model/view'
+import type { Actor, ChartConfig, DataSet, Field, FormConfig, KanbanConfig, TableConfig, ViewConfig, ViewNode, Widget } from '../../model/types'
+import { brokenViewNodes, readsSource, renameTreeFields } from '../../model/view'
 import { renameConfigKeys, validateConfig } from '../../model/widgets'
 import { useBoardStore } from '../../store/boardStore'
 import { mutate } from '../../store/mutate'
@@ -239,7 +239,7 @@ export const bindData = makeTool({
     if (broken.length > 0) {
       return err(
         'FIELD_IN_USE',
-        `${broken.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} still ${broken.length === 1 ? 'uses' : 'use'} ${[...new Set(broken.flatMap((dependent) => dependent.uses))].map((key) => `"${key}"`).join(', ')}.`,
+        `${dependentNames(broken).join(', ')} still ${dependentNames(broken).length === 1 ? 'uses' : 'use'} ${[...new Set(broken.flatMap((dependent) => dependent.uses))].map((key) => `"${key}"`).join(', ')}.`,
         { dependents: broken },
       )
     }
@@ -249,7 +249,8 @@ export const bindData = makeTool({
       .map((tool) => tool.toolName)
     const followers = document.widgets.filter(
       (candidate) =>
-        candidate.type === 'chart' && candidate.config.sourceWidgetId === widget.id,
+        (candidate.type === 'chart' && candidate.config.sourceWidgetId === widget.id) ||
+        (candidate.type === 'view' && readsSource(candidate.config.tree, widget.id)),
     )
     let migratedRowCount = 0
     const timestamp = new Date().toISOString()
@@ -279,9 +280,14 @@ export const bindData = makeTool({
         if (forward.size > 0) {
           for (const follower of followers) {
             const live = draft.widgets.find((candidate) => candidate.id === follower.id)
-            if (!live || live.type !== 'chart') continue
-            live.config = renameConfigKeys('chart', live.config, forward) as ChartConfig
-            stamp(live, 'agent', timestamp)
+            if (live?.type === 'chart') {
+              live.config = renameConfigKeys('chart', live.config, forward) as ChartConfig
+              stamp(live, 'agent', timestamp)
+            } else if (live?.type === 'view') {
+              // Nodes that read this widget with source follow the rename (spec 4.2).
+              live.config.tree = renameTreeFields(live.config.tree as ViewNode, forward, widget.id)
+              stamp(live, 'agent', timestamp)
+            }
           }
         }
         for (const record of draft.mintedTools) {

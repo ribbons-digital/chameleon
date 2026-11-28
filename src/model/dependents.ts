@@ -1,7 +1,8 @@
 import { referenceTargetId } from './references'
-import type { BoardDocument, Field, Widget } from './types'
+import type { BoardDocument, Field, FieldType, Widget } from './types'
+import { nodeUses, walkTree } from './view'
 
-/** One widget (or, from Stage 3, one view node) that uses another widget's dataset. */
+/** One widget, or one node of a composed view, that uses another widget's dataset. */
 export type Dependent = {
   widgetId: string
   widgetTitle: string
@@ -12,34 +13,55 @@ export type Dependent = {
 
 type Use = {
   key: string
-  /** The use needs a number field, such as a chart y value that is not counted. */
-  needsNumber?: boolean
+  /** The field types the use fits, such as number for a chart y value that is not counted. */
+  types?: readonly FieldType[]
 }
 
-/** What `reader` uses from the dataset of widget `sourceId`. */
-function usesOf(reader: Widget, sourceId: string): Use[] {
+/** One reader of a dataset: a widget, or one node of a composed view. */
+type Reader = { widget: Widget; nodeId?: string; uses: Use[] }
+
+/**
+ * What `reader` uses from the dataset of widget `sourceId`: the widget's
+ * own uses, then one entry per view node that reads it with `source`.
+ * `_id` means it points to rows; `_rows` means a node reads the rows
+ * without naming a field, such as a count.
+ */
+function readersOf(reader: Widget, sourceId: string): Reader[] {
   if (reader.id === sourceId) return []
   const uses: Use[] = []
   if (reader.type === 'chart' && reader.config.sourceWidgetId === sourceId) {
     uses.push({ key: reader.config.xField })
     for (const key of reader.config.yFields) {
-      uses.push({ key, needsNumber: reader.config.aggregate !== 'count' })
+      uses.push({ key, types: reader.config.aggregate === 'count' ? undefined : ['number'] })
     }
   }
   for (const field of reader.dataset?.fields ?? []) {
     if (referenceTargetId(field, reader.id) === sourceId) uses.push({ key: '_id' })
   }
-  return uses
+  const readers: Reader[] = uses.length > 0 ? [{ widget: reader, uses }] : []
+  if (reader.type === 'view') {
+    for (const entry of walkTree(reader.config.tree)) {
+      if (entry.node.props.source !== sourceId) continue
+      const nodeUseList = nodeUses(entry.node).map((use) => ({ key: use.key, types: use.types }))
+      readers.push({
+        widget: reader,
+        nodeId: entry.node.id,
+        uses: nodeUseList.length > 0 ? nodeUseList : [{ key: '_rows' }],
+      })
+    }
+  }
+  return readers
 }
 
 function isSystemKey(key: string): boolean {
   return key.startsWith('_')
 }
 
-function toDependent(reader: Widget, keys: string[]): Dependent {
+function toDependent(reader: Reader, keys: string[]): Dependent {
   return {
-    widgetId: reader.id,
-    widgetTitle: reader.title,
+    widgetId: reader.widget.id,
+    widgetTitle: reader.widget.title,
+    ...(reader.nodeId ? { nodeId: reader.nodeId } : {}),
     uses: [...new Set(keys)],
   }
 }
@@ -55,11 +77,11 @@ export function findDependents(
 ): Dependent[] {
   const only = fieldKeys ? new Set(fieldKeys) : undefined
   const dependents: Dependent[] = []
-  for (const reader of document.widgets) {
-    const keys = usesOf(reader, widgetId)
-      .map((use) => use.key)
-      .filter((key) => !only || only.has(key))
-    if (keys.length > 0) dependents.push(toDependent(reader, keys))
+  for (const widget of document.widgets) {
+    for (const reader of readersOf(widget, widgetId)) {
+      const keys = reader.uses.map((use) => use.key).filter((key) => !only || only.has(key))
+      if (keys.length > 0) dependents.push(toDependent(reader, keys))
+    }
   }
   return dependents
 }
@@ -71,7 +93,7 @@ function brokenUses(uses: Use[], fields: readonly Field[]): string[] {
       if (isSystemKey(use.key)) return false
       const field = byKey.get(use.key)
       if (!field) return true
-      return use.needsNumber === true && field.type !== 'number'
+      return use.types !== undefined && !use.types.includes(field.type)
     })
     .map((use) => use.key)
 }
@@ -91,9 +113,8 @@ export function brokenDependents(
   renames: ReadonlyMap<string, string> = new Map(),
 ): Dependent[] {
   const dependents: Dependent[] = []
-  for (const reader of document.widgets) {
-    const uses = usesOf(reader, widgetId)
-    if (uses.length === 0) continue
+  for (const reader of document.widgets.flatMap((widget) => readersOf(widget, widgetId))) {
+    const uses = reader.uses
     const before = new Set(brokenUses(uses, previousFields))
     const moved = uses
       .filter((use) => !before.has(use.key))
@@ -106,4 +127,16 @@ export function brokenDependents(
     }
   }
   return dependents
+}
+
+/**
+ * The quoted titles of the widgets that depend, one per widget. Several
+ * nodes of one view can each read the same widget; people see the view once.
+ */
+export function dependentNames(dependents: readonly Dependent[]): string[] {
+  const seen = new Map<string, string>()
+  for (const dependent of dependents) {
+    if (!seen.has(dependent.widgetId)) seen.set(dependent.widgetId, `“${dependent.widgetTitle}”`)
+  }
+  return [...seen.values()]
 }

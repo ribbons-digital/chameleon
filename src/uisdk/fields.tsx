@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui-sdk/react/select'
-import { TimeInput } from '@ui-sdk/react/time-input'
+import { TimeInput, TimeInputSegment, type TimeInputSegmentData } from '@ui-sdk/react/time-input'
 import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { Actor } from '../model/types'
 import { actorFromSource } from './source'
@@ -401,9 +401,46 @@ export function TimeField({
           onValueChange(next ?? undefined, actorFromSource(details.source))
         }
         {...boxProps(look, TIME_TEXT)}
-      />
+      >
+        {({ segments }: { segments: TimeInputSegmentData[] }) =>
+          segments.map((segment) => (
+            <TimeInputSegment
+              key={segment.key}
+              segment={segment}
+              style={segment.editable ? TIME_SEGMENT : TIME_LITERAL}
+            />
+          ))
+        }
+      </TimeInput>
     </FieldFrame>
   )
+}
+
+/*
+ * Each part of a time (hours, minutes) is a native input. Without a style
+ * the browser draws it with its own box, which shows as a gray box in dark
+ * mode. These draw it as plain text inside the Astryx input box.
+ */
+const TIME_SEGMENT: CSSProperties = {
+  width: 'calc(2ch + var(--spacing-1))',
+  margin: 0,
+  paddingBlock: 0,
+  paddingInline: 'var(--spacing-0-5)',
+  borderWidth: 0,
+  borderStyle: 'none',
+  borderRadius: 'var(--radius-inner)',
+  backgroundColor: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  fontVariantNumeric: 'tabular-nums',
+  textAlign: 'center',
+  caretColor: 'transparent',
+}
+
+const TIME_LITERAL: CSSProperties = {
+  paddingInline: 'var(--spacing-0-5)',
+  color: 'var(--color-text-secondary)',
+  whiteSpace: 'pre',
 }
 
 const TIME_TEXT: CSSProperties = {

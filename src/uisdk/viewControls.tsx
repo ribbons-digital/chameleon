@@ -29,6 +29,7 @@ import {
   ComboboxItemIndicator,
   ComboboxList,
 } from '@ui-sdk/react/combobox'
+import { Input } from '@ui-sdk/react/input'
 import { Radio, RadioGroup } from '@ui-sdk/react/radio'
 import { Rating, RatingItem } from '@ui-sdk/react/rating'
 import {
@@ -46,8 +47,9 @@ import {
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Toggle } from '@ui-sdk/react/toggle'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { Actor } from '../model/types'
+import { AgentButton } from './AgentButton'
 import { FieldFrame, type Choice, type FieldLook } from './fields'
 import { boxProps } from './inputBox'
 import { actorFromSource } from './source'
@@ -589,12 +591,16 @@ export function ColorField({
   ...look
 }: FieldLook & { value: string | undefined; onValueChange: OnChange<string | undefined> }) {
   const { inputId, labelId } = useIds()
+  if (value === undefined) {
+    // Unset shows no color at all, so the agent and people see the same
+    // empty value that a submit saves.
+    return <UnsetColor look={look} inputId={inputId} labelId={labelId} onValueChange={onValueChange} />
+  }
   return (
     <FieldFrame look={look} inputId={inputId} labelId={labelId}>
       <ColorPicker
         aria-labelledby={labelId}
-        // Unset starts on a mid blue, so the hue bar shows every hue.
-        value={value ?? UNSET_START}
+        value={value}
         format="hex"
         disabled={look.isDisabled}
         onValueChange={(next, details) => onValueChange(next, actorFromSource(details.source))}
@@ -611,18 +617,79 @@ export function ColorField({
           <span {...boxProps(look, BOX_ROW)}>
             <ColorPickerInput id={inputId} aria-label={`${look.label} hex code`} style={INPUT_TEXT} />
           </span>
+          <AgentButton
+            label="Clear"
+            name={`Clear ${look.label}`}
+            variant="ghost"
+            size="sm"
+            isDisabled={look.isDisabled}
+            onPress={(actor) => onValueChange(undefined, actor)}
+          />
         </HStack>
-        {value === undefined && (
-          <Text size="sm" color="secondary">
-            Not set yet. Pick a color or type a hex code to set it.
-          </Text>
-        )}
       </ColorPicker>
     </FieldFrame>
   )
 }
 
-/** Where an unset color picker starts. Not saved until a person picks. */
+/**
+ * An unset color: an empty hex code box and a Choose a color button. The
+ * typed text lives here, so it starts empty each time the color is unset.
+ */
+function UnsetColor({
+  look,
+  inputId,
+  labelId,
+  onValueChange,
+}: {
+  look: FieldLook
+  inputId: string
+  labelId: string
+  onValueChange: OnChange<string | undefined>
+}) {
+  const [typed, setTyped] = useState('')
+  return (
+    <FieldFrame look={look} inputId={inputId} labelId={labelId}>
+      <VStack gap={2} width="100%">
+        <span {...boxProps(look, BOX_ROW)}>
+          <Input
+            id={inputId}
+            aria-label={`${look.label} hex code`}
+            placeholder="#RRGGBB"
+            value={typed}
+            disabled={look.isDisabled}
+            style={INPUT_TEXT}
+            onValueChange={(next, details) => {
+              setTyped(next)
+              const hex = wholeHex(next)
+              if (hex) onValueChange(hex, actorFromSource(details.source))
+            }}
+          />
+        </span>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <AgentButton
+            label="Choose a color"
+            name={`Choose a color for ${look.label}`}
+            variant="secondary"
+            size="sm"
+            isDisabled={look.isDisabled}
+            onPress={(actor) => onValueChange(UNSET_START, actor)}
+          />
+          <Text size="sm" color="secondary">
+            Not set yet.
+          </Text>
+        </HStack>
+      </VStack>
+    </FieldFrame>
+  )
+}
+
+/** A whole hex color such as `#3366cc` or `3366CC`, as `#3366cc`; else undefined. */
+function wholeHex(text: string): string | undefined {
+  const match = /^#?([0-9a-f]{6})$/i.exec(text.trim())
+  return match ? `#${match[1].toLowerCase()}` : undefined
+}
+
+/** Where the picker starts when a person presses Choose a color. */
 const UNSET_START = '#3366cc'
 
 const COLOR: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', width: '100%' }

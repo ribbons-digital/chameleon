@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { brokenDependents, findDependents } from '../../model/dependents'
+import { brokenDependents, dependentNames, findDependents } from '../../model/dependents'
 import { fieldSchema } from '../../model/fields'
 import { createWidgetId } from '../../model/ids'
 import { applyLayout, autoPlace } from '../../model/layout'
@@ -299,7 +299,7 @@ export const updateWidget = makeTool({
       if (broken.length > 0) {
         return err(
           'FIELD_IN_USE',
-          `${broken.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} would lose fields it uses.`,
+          `${dependentNames(broken).join(', ')} would lose fields ${dependentNames(broken).length === 1 ? 'it uses' : 'they use'}.`,
           { dependents: broken },
         )
       }
@@ -386,7 +386,7 @@ export const removeWidget = makeTool({
     if (dependents.length > 0) {
       return err(
         'FIELD_IN_USE',
-        `${dependents.map((dependent) => `“${dependent.widgetTitle}”`).join(', ')} ${dependents.length === 1 ? 'reads' : 'read'} “${widget.title}”.`,
+        `${dependentNames(dependents).join(', ')} ${dependentNames(dependents).length === 1 ? 'reads' : 'read'} “${widget.title}”.`,
         { dependents },
       )
     }
