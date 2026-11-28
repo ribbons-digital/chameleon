@@ -25,6 +25,11 @@ _Avoid_: Custom widget, generated UI, free-form widget
 One element in a composed view's tree, such as a stack, a tab, a field, a list, or a calendar.
 _Avoid_: Component (reserved for code), element
 
+**Data node**:
+A view node that shows rows, such as a list, a tree, a calendar, or a stat.
+It shows the view's own dataset, or, with a source, another widget's dataset, read-only.
+_Avoid_: Display component, data widget
+
 **Catalog**:
 The approved set of view node kinds that a composed view may contain.
 Nothing outside the catalog can appear on the board.

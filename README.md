@@ -63,14 +63,16 @@ The contract lives in [docs/01-tool-spec.md](docs/01-tool-spec.md). These 15 sta
 | `undo` | Reverts the newest mutations, human or agent. |
 
 **View tools.** When the six built-in widget types do not fit, the agent builds a composed view from a fixed catalog of nodes.
-A view can be a multi-step form, a tabbed layout, or a settings panel.
+A view can be a team calendar, a project tree with checkboxes, a dashboard of stats and charts, a multi-step form, or a tabbed layout.
+Data nodes (text, stat, meter, list, grid table, tree, calendar, timeline, chart, and avatar) show the view's own rows.
+With `source`, a data node shows another widget's rows, read-only, and that widget cannot be removed or changed in a way that breaks the node.
 
 | Tool | What it does |
 |---|---|
-| `describe_catalog` | Lists every node kind (layout, inputs, and submit), its props, and the tree rules. |
+| `describe_catalog` | Lists every node kind (layout, data, inputs, and actions), its props, and the tree rules. |
 | `compose_view` | Builds a view from fields and a tree. A bad tree saves nothing and names the exact place. |
 | `edit_view` | Inserts, updates, moves, or removes nodes. All steps apply or none do, as one log entry and one undo step. |
-| `read_view` | Returns one view's tree with node ids, its fields, and an outline. |
+| `read_view` | Returns one view's tree with node ids, its fields, an outline, and the widgets it reads. |
 
 Input in a view is a draft until a person or the agent presses its submit button.
 The draft is never logged, undone, or saved; the submit adds one row.
@@ -94,10 +96,14 @@ Each widget is a section named by its title, so `query({ "within": "Guest list" 
 | note | `{ "ref": "Budget notes > Note text", "action": "setValue", "args": ["## Budget"] }` |
 | chart | none; `query({ "within": "Readings over time" })` reads the points |
 | view | `{ "ref": "Client onboarding > Client name", "action": "setValue", "args": ["Ada Lovelace"] }`, then `press` on `Next: The project` |
+| view tree | `{ "ref": "Rooms and tasks", "action": "moveRow", "args": ["Paint (in Kitchen)", "Bathroom", 0] }`, or `setChecked` with a row name and `true` |
+| view calendar | `{ "ref": "Who is out", "action": "moveEvent", "args": ["Ana", "2026-12-01"] }`, or `setMonth` with `"2026-12"` |
+| view row menu | `{ "ref": "Actions for Kitchen", "action": "press", "args": ["Duplicate"] }` |
 
 One `act` call is one activity entry, ending in `(via act)`, and one `undo` step.
 `act` also takes optional `rationale` and `expectedStateVersion`.
-`act` never deletes: delete buttons are marked for a person, and the refusal points the agent to `delete_rows` or `remove_widget`.
+`act` never deletes: delete buttons, and submits inside a view's confirm step, are marked for a person, and the refusal points the agent to `delete_rows` or `remove_widget`.
+A tree nest or a calendar move, by mouse, touch, keyboard, or `act`, is one `update_rows` and one undo step.
 App controls, such as the header and the activity footer, are hidden from these tools.
 An agent reads each control's action names from `snapshot` or `query` before it calls `act`.
 

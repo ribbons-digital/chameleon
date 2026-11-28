@@ -705,10 +705,10 @@ Its hint says: "The tree does not fit the catalog. details.path names the exact 
 
 ### 3B.1 `describe_catalog` (read)
 
-> **Description:** Lists every node kind a composed view may use, grouped as layout, inputs, and
-> actions. For each kind: what it is for, its props schema, which children it allows, which field
-> types it binds, and one example node. Also lists the rules a tree must follow. Call once before
-> compose_view.
+> **Description:** Lists every node kind a composed view may use, grouped as layout, data (show
+> rows), inputs, and actions. For each kind: what it is for, its props schema, which children it
+> allows, which field types it binds, and one example node. Also lists the rules a tree must
+> follow. Call once before compose_view.
 
 ```ts
 const DescribeCatalogInput = z.object({
@@ -720,16 +720,20 @@ const DescribeCatalogInput = z.object({
 **Returns**: `{ ok, catalogVersion, groups: [{ group, kinds: [{ kind, purpose, props, children, binds, example }] }], rules: string[], operate: string }`.
 `props` is a JSON Schema.
 `children` is `null` for a leaf, else `{ min, max, kinds? }`.
+`rules` covers the node and depth limits, drafts and submits, labels, `source` and `filter`, where `row_menu` and `pagination` go, the deletes and confirmed submits that need a person, the tree `parentField`, the `act` actions of each data node, and screen state.
 `operate` says: "After the view is on the board, snapshot or query lists each control with its action names (for example setValue, setChecked, press). Read the names there before you call act; do not guess them."
 
 ### 3B.2 `compose_view` (mutate)
 
 > **Description:** Creates a composed view: a widget built from catalog nodes, for anything the
-> six built-in types do not cover, such as a multi-step form (steps), a tabbed layout (tabs), or a
-> settings panel. Call describe_catalog first for node kinds and their props. Pass fields for the
-> view's own data, and a tree. Inputs write a draft; a submit node turns the draft into one row of
-> this view. Returns the widget id, every node id by path, and an outline. To give yourself a tool
-> that adds rows like the submit does, call create_form_tool on the view next.
+> six built-in types do not cover, such as a calendar, a project tree, a dashboard of stats and
+> charts, a multi-step form (steps), or a tabbed layout. Call describe_catalog first for node kinds
+> and their props. Pass fields for the view's own data, and a tree. Data nodes (list, grid_table,
+> tree, calendar, timeline, chart, stat, meter, avatar) show the view's rows; with source they read
+> another widget's rows, read-only. Inputs write a draft; a submit node turns the draft into one
+> row of this view. Returns the widget id, every node id by path, and an outline. Add rows with
+> add_rows. To give yourself a tool that adds rows like a submit does, call create_form_tool on the
+> view next.
 
 ```ts
 const ComposeViewInput = z.object({
@@ -747,7 +751,7 @@ const ComposeViewInput = z.object({
 **Returns**: `{ ok, stateVersion, widgetId, position, nodeIds: { [path]: nodeId }, outline: string[], next }`.
 `next` points to `create_form_tool` when the view has a submit, and always repeats the `operate` note.
 The log entry reads `Built view “<title>”`.
-**Errors**: `INVALID_INPUT`, `INVALID_CONFIG` (a tree or field rule, a duplicate field key, or more than 150 nodes, 8 levels, or 5 steps, at the exact path), `FIELD_NOT_FOUND` (an input names a field the view does not have), `WIDGET_NOT_FOUND` (a reference target is missing), `LIMIT_EXCEEDED` (24 widgets), `STALE_STATE`.
+**Errors**: `INVALID_INPUT`, `INVALID_CONFIG` (a tree or field rule, a `source` that is a note or the view itself, a duplicate field key, or more than 150 nodes, 8 levels, or 5 steps, at the exact path), `FIELD_NOT_FOUND` (an input or data node names a field the view, or its source, does not have), `WIDGET_NOT_FOUND` (a reference target or a `source` is missing, at `props.source`), `LIMIT_EXCEEDED` (24 widgets), `STALE_STATE`.
 
 ### 3B.3 `edit_view` (mutate)
 
@@ -790,7 +794,11 @@ const ReadViewInput = z.object({ widgetId: WidgetId }).strict();
 ```
 
 **Returns**: `{ ok, widgetId, title, description?, fields, rowCount, tree, outline, reads: [{ widgetId, title }] }`.
-`reads` is empty in Stage 3, because no node kind reads another widget yet.
+`reads` lists each widget that a data node reads with `source`, once.
+The outline marks such a node as `reads <widgetId> (read-only): <field keys>`.
+A source widget lists each reading node in `findDependents`.
+So `remove_widget` on it, and a `bind_data` that drops or retypes a field a node reads, fail with `FIELD_IN_USE`, and `details.dependents` names each `nodeId`.
+A `bind_data` rename follows into the nodes, in the same undo step.
 **Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE`.
 
 ---

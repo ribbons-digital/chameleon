@@ -284,8 +284,9 @@ The catalog lives in `src/model/view.ts`; `describe_catalog` returns each kind's
 | Group | Kinds |
 |---|---|
 | layout | `stack`, `grid`, `section`, `tabs`, `accordion`, `steps`, `split`, `scroll`, `toolbar`, `separator` |
+| data | `text`, `stat`, `meter`, `list`, `grid_table`, `tree`, `calendar`, `timeline`, `chart`, `avatar` |
 | inputs | `text_input`, `textarea`, `number_input`, `slider`, `rating`, `switch`, `checkbox`, `toggle`, `radio`, `segmented`, `select`, `combobox`, `autocomplete`, `date`, `time`, `datetime`, `color` |
-| actions | `submit` |
+| actions | `submit`, `row_menu`, `confirm`, `pagination` |
 
 Tree rules, checked on every `compose_view` and `edit_view`:
 
@@ -297,10 +298,45 @@ Tree rules, checked on every `compose_view` and `edit_view`:
 - A draft with inputs needs exactly one `submit`.
 - The submit of a `steps` node goes in its last step, so a person fills every step first.
 - Every required field needs an input in each draft that has a submit.
+- A data node names fields with props such as `titleField`, `dateField`, `columns`, and `filter[].field`. Each one must exist, and its type must fit, as for an input.
+- `row_menu` goes inside a `list`, `grid_table`, or `tree`, and `pagination` inside a `list` or `grid_table`. A node takes one of each at most.
+- `confirm` takes exactly one child, a `submit`.
 - A tree that breaks a rule saves nothing. The error names the exact place in `details.path`, such as `tree.children[1].props.field`.
 
+Data nodes show rows.
+Without `source`, a data node shows the view's own rows.
+With `source` set to another widget's id, it shows that widget's rows, and its field keys name that widget's fields.
+A node with `source` is read-only: it never changes the other widget's rows, it has no row menu, and `act` edits on it are refused with a message.
+`read_view` lists each widget a view reads in `reads`, and its outline names the fields.
+`findDependents` lists every node that reads a widget.
+So `remove_widget` and a breaking `bind_data` on that widget fail with `FIELD_IN_USE`, a rename follows into the nodes, and a person who deletes it sees the view named once.
+
+| Kind | Shows | Changes rows |
+|---|---|---|
+| `text` | Markdown text | no |
+| `stat` | One number: a count, sum, average, lowest, or highest. Lowest and highest also fit dates, such as the next interview. | no |
+| `meter` | A bar from `min` to `max`. Without `max`, a count is out of every row, such as "3 of 8". | no |
+| `list` | Rows with a title and up to 4 details, with an optional search box, `sort`, and `limit` | through its row menu |
+| `grid_table` | Rows as cells people and agents edit, with copy and paste. `editable: false` shows them without editing. | yes, one `update_rows` per edit |
+| `tree` | Rows under rows, through a self reference field in `parentField`, with an optional checkbox field | yes: a move or a check is one `update_rows` |
+| `calendar` | A month of days with each row on its date, or on every day from `dateField` to `endField` | yes: a move is one `update_rows` |
+| `timeline` | Rows in date order, with a title and details | no |
+| `chart` | A line, bar, area, or pie chart, as the chart widget draws | no |
+| `avatar` | A picture, or initials, and a name for each row | no |
+
+`filter` keeps the rows that pass every test (at most 5).
+The tests are `equals`, `not_equals`, `contains`, `at_least`, `at_most`, `is_set`, `is_empty`, and the date tests `today`, `this_week`, `this_month`, `upcoming`, and `past`.
+A week runs Monday to Sunday.
+The date tests use the viewer's today, so a dashboard stays current.
+A yes-or-no field that was never set counts as no.
+
+`row_menu` puts a menu on each row with Duplicate and Delete.
+Delete asks the person in an Alert Dialog, and it carries `data-agent-confirm`, so `act` refuses it.
+`confirm` wraps a submit the same way: a person confirms it, and `act` refuses it.
+The agent uses `delete_rows`, `add_rows`, or a minted tool instead, which undo reverses.
+
 Screen state is never saved, logged, or undone.
-This covers draft input, the open tab, open accordion sections, the current step, and split sizes.
+This covers draft input, the open tab, open accordion sections, the current step, split sizes, the calendar month, the list search, and the page.
 Only a submit changes the board: it validates the draft with `submitFormValues`, the same check as the form and the minted tool, and adds one row.
 A failed submit keeps the draft and shows one message that names each step and field label, such as `Step 1 (About you): “Full name” is required.`
 
@@ -308,6 +344,14 @@ Human affordances: the view shows the notice "Built by the agent. Ask the agent 
 A person fills inputs, moves between steps with Back and Next, and presses the submit button.
 Every control is a UI SDK part, so the agent operates the same controls through `act`.
 A steps node has the actions `setValue` (a step label or number), `next`, and `previous`.
+A tree has `setChecked(row, checked)` and `moveRow(row, parent, position)`.
+A nested tree row is named with its parent, such as `Paint (in Kitchen)`, so a name stays right after a move.
+A calendar has `moveEvent(row, "yyyy-mm-dd")`, which keeps a span's length, and `setMonth("yyyy-mm")`.
+A grid_table has `setCell` and `paste`, as the table widget does.
+A row menu takes `press` with `"Duplicate"`; pagination takes `setPage`, `next`, and `previous`.
+People drag a tree row up, down, and sideways to nest it, or use Enter, the arrow keys, and Enter; Space checks a row.
+People drag a calendar row to another day, or use Enter, Left or Right, and Enter.
+A busy calendar day shows 3 rows and "+N more"; the agent still reaches every row through the calendar's items.
 An `act` step on an input in a later step opens that step first.
 One `act` call that fills and submits logs one entry ending `(via act)`, and one undo removes the row.
 On a phone, grids become one column and split panels stack.
@@ -445,6 +489,7 @@ Notes that make this shape agent-friendly (deliberate choices):
 The board saves to `localStorage` under the key `chameleon-board-v1`.
 The key stays the same across format versions; the saved `version` number changes.
 The current version is 4, which adds the five new field types, `target` and `multiple` on fields, and the `view` widget type.
+Stage 4 adds data node kinds to the view catalog without a new version: older version 4 boards load unchanged.
 A view saves its tree and its rows; it never saves a draft.
 A saved view whose tree does not have the node shape raises a load issue, like any other broken widget.
 A version 3 board loads unchanged and is saved again as version 4.
