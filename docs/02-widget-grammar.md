@@ -1,14 +1,15 @@
 # Chameleon — Widget Grammar Specification
 
-Six widget types. No seventh. Every product the agent composes is a combination of these, which
-is exactly what makes the grammar learnable by an agent mid-conversation.
+Six built-in widget types, plus one composed view type (`view`).
+Every product the agent composes is a combination of these, which is exactly what makes the grammar learnable by an agent mid-conversation.
+The agent builds a composed view from a fixed catalog of nodes when the six built-in types do not fit (section 3.7).
 
 ## 1. Core model
 
 ```ts
 type Widget = {
   id: string;                       // "w_" + nanoid(8)
-  type: 'table'|'kanban'|'checklist'|'chart'|'note'|'form';
+  type: 'table'|'kanban'|'checklist'|'chart'|'note'|'form'|'view';
   title: string;                    // 1–80 chars, shown in the widget header
   position: { x: number; y: number; w: number; h: number };   // 12-col grid, rowHeight 40px
   config: WidgetConfig;             // per-type, below
@@ -254,6 +255,62 @@ A yes-or-no field is a checkbox; a select, multi-select, or reference field is a
 The submit button is named by `submitLabel`.
 Through `act`, the agent fills a field with `setValue` and presses the submit button.
 One `act` call that fills and submits logs one entry, such as `Submitted “Blood sugar log” (via act)`.
+A select with no value shows "None".
+
+### 3.7 `view` (composed view)
+
+A composed view is a widget whose content is a tree of catalog nodes.
+Only the agent builds one, with `compose_view`, and changes it with `edit_view` (`docs/01-tool-spec.md` section 3B).
+The Add widget menu does not offer views.
+`add_widget` with type `view` fails with `INVALID_INPUT`, and its hint names `compose_view`.
+A view owns its dataset, like a form: its inputs bind its own fields, and a submit adds one row.
+
+```ts
+type ViewNode = {
+  id: string;                       // "n_" + nanoid(8), stable for the node's life
+  kind: string;                     // one catalog kind, below
+  props: Record<string, unknown>;   // checked against that kind's props schema
+  children?: ViewNode[];            // only for kinds that take children
+};
+
+const ViewConfig = z.object({
+  tree: ViewNode,                   // the root node
+  description: z.string().max(300).optional(),  // shown under the title
+}).strict();
+```
+
+The catalog lives in `src/model/view.ts`; `describe_catalog` returns each kind's props schema, children, bound field types, and one example.
+
+| Group | Kinds |
+|---|---|
+| layout | `stack`, `grid`, `section`, `tabs`, `accordion`, `steps`, `split`, `scroll`, `toolbar`, `separator` |
+| inputs | `text_input`, `textarea`, `number_input`, `slider`, `rating`, `switch`, `checkbox`, `toggle`, `radio`, `segmented`, `select`, `combobox`, `autocomplete`, `date`, `time`, `datetime`, `color` |
+| actions | `submit` |
+
+Tree rules, checked on every `compose_view` and `edit_view`:
+
+- An input binds one of the view's own fields with `props.field`, and its kind must fit the field type.
+- `tabs`, `accordion`, and `steps` take one label per child, in order.
+- `steps` takes 2 to 5 children; each child is one step.
+- A `toolbar` takes only `submit`, `toggle`, and `separator` children.
+- Inputs write a draft. The draft belongs to the nearest `steps` node above the input, or else to the view.
+- A draft with inputs needs exactly one `submit`.
+- The submit of a `steps` node goes in its last step, so a person fills every step first.
+- Every required field needs an input in each draft that has a submit.
+- A tree that breaks a rule saves nothing. The error names the exact place in `details.path`, such as `tree.children[1].props.field`.
+
+Screen state is never saved, logged, or undone.
+This covers draft input, the open tab, open accordion sections, the current step, and split sizes.
+Only a submit changes the board: it validates the draft with `submitFormValues`, the same check as the form and the minted tool, and adds one row.
+A failed submit keeps the draft and shows one message that names each step and field label, such as `Step 1 (About you): “Full name” is required.`
+
+Human affordances: the view shows the notice "Built by the agent. Ask the agent to change its layout." under its title.
+A person fills inputs, moves between steps with Back and Next, and presses the submit button.
+Every control is a UI SDK part, so the agent operates the same controls through `act`.
+A steps node has the actions `setValue` (a step label or number), `next`, and `previous`.
+An `act` step on an input in a later step opens that step first.
+One `act` call that fills and submits logs one entry ending `(via act)`, and one undo removes the row.
+On a phone, grids become one column and split panels stack.
 
 ## 4. Limits (single source: `model/limits.ts`)
 
@@ -267,6 +324,10 @@ One `act` call that fills and submits logs one entry, such as `Submitted “Bloo
 | Minted tools | 12 | create_form_tool |
 | Command-log entries kept | 500 (older entries compacted; undo window shrinks accordingly) | command log |
 | Note markdown | 20,000 chars | NoteConfig |
+| Nodes per view | 150 | compose_view / edit_view |
+| View tree depth | 8 levels | compose_view / edit_view |
+| Steps per `steps` node | 5 | compose_view / edit_view |
+| Steps per edit_view call | 50 | edit_view |
 
 Rationale: every limit is far above demo needs but keeps `localStorage` (~5 MB) and
 `describe_current_state` payloads bounded.
@@ -383,7 +444,9 @@ Notes that make this shape agent-friendly (deliberate choices):
 
 The board saves to `localStorage` under the key `chameleon-board-v1`.
 The key stays the same across format versions; the saved `version` number changes.
-The current version is 4, which adds the five new field types and `target` and `multiple` on fields.
+The current version is 4, which adds the five new field types, `target` and `multiple` on fields, and the `view` widget type.
+A view saves its tree and its rows; it never saves a draft.
+A saved view whose tree does not have the node shape raises a load issue, like any other broken widget.
 A version 3 board loads unchanged and is saved again as version 4.
 Boards older than version 3 go through the older converter first.
 

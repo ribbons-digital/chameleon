@@ -9,7 +9,7 @@ Chameleon is a single-route web canvas. A user sees a header with Add widget, Re
 
 This skill is for agents that need to prove a change on the running page. Unit tests in `tests/` do not count as proof. Do not call Zustand setters, do not seed localStorage by hand, and do not drive a board whose Chrome profile this run did not make.
 
-WebMCP tools (`document.modelContext`) are not a user path in this browser. Stable Chrome here shows the dismissable `WebMCP not detected in this browser` banner and a token like `18 tools ready`. Do not treat tool calls as verification of the canvas. The header `Add widget` menu places a note, checklist, or table by hand (titles `New note`, `New checklist`, `New table`); kanban, chart, and form widgets still need an agent host and are out of scope for this skill.
+WebMCP tools (`document.modelContext`) are not a user path in this browser. Stable Chrome here shows the dismissable `WebMCP not detected in this browser` banner and a token like `22 tools ready`. Do not treat tool calls as verification of the canvas. The header `Add widget` menu places a note, checklist, or table by hand (titles `New note`, `New checklist`, `New table`); kanban, chart, form, and composed view widgets still need an agent host and are out of scope for this skill.
 
 Each `browser` command opens Chrome against this run's profile, does the work, and closes it. Open editors, menus, and the activity list are React state, not persisted. Finish those in one command (`browser note`, `browser cell`, `browser menu`, `browser rename`, `browser rename-widget`, or a click with follow-up flags). Layout, cells, and the command log persist, so drag, reload, and undo can be separate commands.
 
@@ -107,7 +107,7 @@ Stable handles:
 | After delete widget | `Latest: Removed “A canvas that listens”` |
 | After undo | `Latest: Undid: Moved “A canvas that listens”` |
 | Version line | `state vN · M commands` |
-| Unhosted token | `18 tools ready` (15 static tools and 3 operate tools) |
+| Unhosted token | `22 tools ready` (15 static tools, 4 view tools, and 3 operate tools) |
 | Unhosted banner | `WebMCP not detected in this browser` |
 | Banner dismiss | button `Dismiss` |
 | Delete widget | button `Delete A canvas that listens` |

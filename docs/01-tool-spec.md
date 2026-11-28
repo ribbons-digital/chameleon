@@ -148,15 +148,18 @@ const DescribeInput = z.object({
     widgetCount: number,
   },
   widgets: Array<{
-    id: string, type: 'table'|'kanban'|'checklist'|'chart'|'note'|'form',
+    id: string, type: 'table'|'kanban'|'checklist'|'chart'|'note'|'form'|'view',
     title: string,
     position: { x: number, y: number, w: number, h: number },
-    config: object,                    // full per-type config, see widget grammar spec
+    config: object,                    // full per-type config, see widget grammar spec;
+                                       // a view reports only its description (read_view returns its tree)
     fields: Field[] | null,           // null for note; checklist reports its fixed schema
     rowCount: number,
     sampleRows: Row[],                // ≤3, omitted when include_sample_rows=false
-    mintedTools: string[],            // tool names bound to this widget (forms only)
+    mintedTools: string[],            // tool names bound to this widget (forms and views)
     lastModified: { at: string /*ISO*/, by: 'human'|'agent' },
+    view?: { nodeCount: number, kinds: string[], fieldsUsed: string[], reads: string[] },
+                                      // composed views only: an outline of the tree
   }>,
   mintedTools: Array<{ toolName: string, widgetId: string, description: string, createdAt: string }>,
   recentActivity: Array<{ seq: number, at: string, actor: 'human'|'agent',
@@ -165,8 +168,12 @@ const DescribeInput = z.object({
   humanChangesSinceLastDescribe: Array<{ seq, at, actor: 'human', action, summary, undone }>,
                                           // the hand edits behind that count, newest first
                                           // (drags, cell edits, deletes, undo); empty after each call
+  operate: { tools: ['snapshot', 'query', 'act'], note: string },
+                                          // how to use controls inside widgets (section 3A)
 }
 ```
+
+The `operate.note` says: "snapshot, query, and act use the controls inside widgets, as a person would: fill fields, check items, move cards, press buttons. Read action names from snapshot or query before act. Use the static and view tools to create or restructure widgets."
 
 **Errors**: none beyond `INVALID_INPUT` (read-only, always succeeds on a valid board).
 
@@ -224,6 +231,9 @@ const GetActivityLogInput = z.object({
 > create_form_tool). For table, kanban, chart and form you should usually call bind_data next to
 > define fields, unless you pass `fields` here. Omit position to auto-place. Prefer several small
 > focused widgets over one giant one.
+
+`add_widget` does not make composed views.
+Type `view` fails with `INVALID_INPUT` and the hint "Use compose_view to build a composed view from catalog nodes. Call describe_catalog first for the node kinds."
 
 ```ts
 const AddWidgetInput = z.object({
@@ -306,7 +316,8 @@ position is the collision-resolved value persisted for that widget.
 **Errors**: `WIDGET_NOT_FOUND`, `INVALID_CONFIG`, `NO_CHANGES` (nothing passed), `FIELD_IN_USE`.
 A chart with `sourceWidgetId` is checked against its source's fields, because those are the fields it draws.
 `FIELD_IN_USE` guards a config change that would break a dependent.
-No built-in widget type can trigger it yet; it is there for view widgets that read another widget's config.
+For a composed view, config has only `description`.
+A config with `tree` fails with `INVALID_CONFIG` and a hint to use `edit_view` or `read_view`.
 
 ---
 
@@ -335,11 +346,11 @@ The human can still delete such a widget from the page after a confirmation; see
 
 ### 3.7 `bind_data` (mutate)
 
-> **Description:** Defines or replaces fields for a table, kanban, chart, or form; it never
+> **Description:** Defines or replaces fields for a table, kanban, chart, form, or composed view; it never
 > inserts rows. To rename a field, give the new key with renamedFrom set to the old key: values
 > move, and charts, config, and the minted tool follow. Without renamedFrom, a missing key is a
 > removed field and its values drop. Removing a field, or changing its type, that another widget
-> uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new
+> or a view node uses fails with FIELD_IN_USE. Invalid values clear. Form minted tools re-register with the new
 > schema; call create_form_tool if none exists. Otherwise call add_rows next because "No rows
 > yet" is unfinished. The checklist and note widgets reject this tool. Fields use snake_case keys
 > and text|number|date|select|boolean|url|time|datetime|multi_select|color|reference types;
@@ -370,6 +381,10 @@ Before it changes anything, bind_data finds the widgets that read this one.
 If the new fields remove a field a dependent uses, or change its type so the dependent can no longer use it, the call fails with `FIELD_IN_USE`.
 A chart's y fields must stay `number` unless its `aggregate` is `count`.
 A dependent that was already broken before this call does not block it.
+A composed view's own nodes are dependents too.
+An input whose field is removed or no longer fits its kind blocks the call, and so does a submit that would lose the input for a required field.
+`details.dependents` then names each `nodeId`.
+A rename moves every input in the view to the new key.
 
 **Returns**: `{ ok, stateVersion, widgetId, fields, migratedRowCount, remintedTool?: string,
 renamed?: { from, to }[], followedBy?: string[] }`.
@@ -552,6 +567,12 @@ enum — the tool contract otherwise unchanged.)*
 > form is deleted or remove_minted_tool is called. Minting re-derives automatically if the
 > form's fields change later.
 
+A composed view with a submit node can mint a tool too.
+Its input schema comes from the view's fields, and one call adds one row through `submitFormValues`, the same check as the view's submit.
+So the minted tool accepts and refuses the same values as the submit (`tests/tools/view.test.ts` checks 120 generated value sets).
+A view with no submit fails with `WRONG_WIDGET_TYPE` and a hint to add one with `edit_view`.
+After that, the minted tool keeps working even if a later `edit_view` removes the submit.
+
 ```ts
 const CreateFormToolInput = z.object({
   widgetId: WidgetId.describe('Must be a form widget with at least one bound field.'),
@@ -567,9 +588,9 @@ const CreateFormToolInput = z.object({
 `{ ok, stateVersion, toolName, widgetId, inputSchema: <the generated JSON Schema>, note: "Tool is registered now and will re-register on every page load." }`
 Returning the generated `inputSchema` lets the calling agent immediately confirm what it minted.
 
-**Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE` (hint: only form widgets mint tools),
+**Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE` (hint: only forms and composed views with a submit mint tools),
 `NO_FIELDS_BOUND`, `NAME_TAKEN` (`details.existingKind: 'static'|'minted'`; hint suggests
-`toolName_2` or a more specific verb), `RESERVED_NAME` (the 15 static names + `chameleon_*`
+`toolName_2` or a more specific verb), `RESERVED_NAME` (all 22 page tool names + `chameleon_*`
 prefix are reserved), `LIMIT_EXCEEDED` (max 12 minted tools; hint: remove one first).
 
 ---
@@ -617,12 +638,14 @@ const UndoInput = z.object({
 
 ## 3A. Operate tools (3 tools)
 
-The page also registers `snapshot`, `query`, and `act` on every load, so a fresh page has 18 tools.
+The page also registers `snapshot`, `query`, and `act` on every load.
+With the 15 static tools and the 4 view tools (section 3B), a fresh page has 22 tools.
 They come from UI SDK's `agentTools` and register through our own registry (`src/webmcp/registry.ts`), so they keep the string-schema fallback.
 Chameleon does not use UI SDK's `registerTools`.
 The definitions live in `src/webmcp/tools/operate.ts`; the bridge lives in `src/uisdk/agent.ts`.
 
 - Each description is UI SDK's own text plus one added sentence: "Call describe_current_state first. Use this to use controls inside widgets; use the static and view tools to create or restructure widgets."
+- The `act` description adds one more: "Read each control's action names from snapshot or query before you call act (for example setValue, setChecked, press, next). Do not guess them; an unknown action name fails."
 - They see only UI SDK controls. All six widget types use them (see the table below).
 - App controls (the header with Add widget and Reset canvas, and the activity footer) sit inside `data-agent-hidden`.
 - Each widget's root is a section named by the widget title.
@@ -640,6 +663,7 @@ The definitions live in `src/webmcp/tools/operate.ts`; the bridge lives in `src/
 | table | `Cells`; `Add row` | `setCell(row, column, value)`; `paste(row, column, text)`; `press` adds a blank row |
 | note | `Note text` | `setValue(markdown)` replaces the text |
 | chart | `Chart points` | none; the points are items to read |
+| view | one control per input node, named by its field label; `Back to <step>` and `Next: <step>`; tabs and accordion headings; the submit button, named by its label | `setValue` or `setChecked` on inputs; `setValue(step)`, `next`, and `previous` on a steps node; `press` on buttons |
 
 - `moveCard`: `card` is the card title, `column` the column name, and `position` its place from 1. Without a position, the card goes last.
 - `setCell`: `row` is the row's label, its number from 1, or its id; `column` is the column label. The value is text, read as people type it, such as "yes" for a yes-or-no cell.
@@ -667,6 +691,107 @@ One `act` call is one command-log entry and one undo step:
 
 Input and result are UI SDK's own.
 A thrown error returns `{ error: string }`.
+
+---
+
+## 3B. View tools (4 tools)
+
+The page registers these 4 tools on every load.
+They build and change composed views (`docs/02-widget-grammar.md` section 3.7).
+The definitions live in `src/webmcp/tools/view.ts`, and the catalog and tree checks live in `src/model/view.ts`.
+Every tree is checked in full before anything changes.
+A tree error saves nothing and returns `details.path` (the exact place, such as `tree.children[0].props.field`), `details.nodeId` when the node exists, and `details.expected` (that kind's props schema).
+Its hint says: "The tree does not fit the catalog. details.path names the exact place; details.expected is the props schema of that node kind. Call describe_catalog, fix only that place, and retry."
+
+### 3B.1 `describe_catalog` (read)
+
+> **Description:** Lists every node kind a composed view may use, grouped as layout, inputs, and
+> actions. For each kind: what it is for, its props schema, which children it allows, which field
+> types it binds, and one example node. Also lists the rules a tree must follow. Call once before
+> compose_view.
+
+```ts
+const DescribeCatalogInput = z.object({
+  kinds: z.array(NodeKind).min(1).optional()
+    .describe('Return only these kinds. Omit for the whole catalog.'),
+}).strict();
+```
+
+**Returns**: `{ ok, catalogVersion, groups: [{ group, kinds: [{ kind, purpose, props, children, binds, example }] }], rules: string[], operate: string }`.
+`props` is a JSON Schema.
+`children` is `null` for a leaf, else `{ min, max, kinds? }`.
+`operate` says: "After the view is on the board, snapshot or query lists each control with its action names (for example setValue, setChecked, press). Read the names there before you call act; do not guess them."
+
+### 3B.2 `compose_view` (mutate)
+
+> **Description:** Creates a composed view: a widget built from catalog nodes, for anything the
+> six built-in types do not cover, such as a multi-step form (steps), a tabbed layout (tabs), or a
+> settings panel. Call describe_catalog first for node kinds and their props. Pass fields for the
+> view's own data, and a tree. Inputs write a draft; a submit node turns the draft into one row of
+> this view. Returns the widget id, every node id by path, and an outline. To give yourself a tool
+> that adds rows like the submit does, call create_form_tool on the view next.
+
+```ts
+const ComposeViewInput = z.object({
+  title: z.string().min(1).max(80),
+  description: z.string().max(300).optional().describe('Shown under the title.'),
+  fields: z.array(Field).max(20).optional()
+    .describe("The view's own data fields, as in bind_data. Inputs bind these by key."),
+  tree: ViewNode,       // { kind, props, children }; id is optional, the app assigns missing ids
+  position: Position.optional(),
+  rationale: Rationale,
+  expectedStateVersion: ExpectedStateVersion,
+}).strict();
+```
+
+**Returns**: `{ ok, stateVersion, widgetId, position, nodeIds: { [path]: nodeId }, outline: string[], next }`.
+`next` points to `create_form_tool` when the view has a submit, and always repeats the `operate` note.
+The log entry reads `Built view “<title>”`.
+**Errors**: `INVALID_INPUT`, `INVALID_CONFIG` (a tree or field rule, a duplicate field key, or more than 150 nodes, 8 levels, or 5 steps, at the exact path), `FIELD_NOT_FOUND` (an input names a field the view does not have), `WIDGET_NOT_FOUND` (a reference target is missing), `LIMIT_EXCEEDED` (24 widgets), `STALE_STATE`.
+
+### 3B.3 `edit_view` (mutate)
+
+> **Description:** Changes a composed view's tree with a list of steps, applied together: all
+> steps succeed or none apply. Each step names a node id from compose_view or read_view. Steps:
+> insert (a new node or subtree under a parent), update (merge props; null removes one), move (to
+> a new parent or position), remove (a node and its children). The whole result is checked
+> against the catalog, so do related changes in one call, such as an insert under tabs plus an
+> update of the tabs labels. One call is one activity log entry and one undo step. Change the
+> view's fields with bind_data.
+
+```ts
+const EditViewInput = z.object({
+  widgetId: WidgetId,
+  steps: z.array(z.discriminatedUnion('op', [
+    z.object({ op: z.literal('insert'), parentId: NodeId, index: z.number().int().min(0).optional(), node: ViewNode }),
+    z.object({ op: z.literal('update'), nodeId: NodeId, props: z.record(z.string(), z.unknown()) }),
+    z.object({ op: z.literal('move'), nodeId: NodeId, parentId: NodeId, index: z.number().int().min(0).optional() }),
+    z.object({ op: z.literal('remove'), nodeId: NodeId }),
+  ])).min(1).max(50),
+  rationale: Rationale,
+  expectedStateVersion: ExpectedStateVersion,
+}).strict();
+```
+
+**Returns**: `{ ok, stateVersion, widgetId, insertedNodeIds, outline }`.
+The log entry reads `Changed the layout of “<title>” (<n> steps)`.
+An error names the failing step in `details.step` (from 0) and the place in `details.path`, such as `steps[1].node.props.min`.
+The root node cannot be removed.
+**Errors**: `INVALID_INPUT` (more than 50 steps), `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE` (not a view), `NODE_NOT_FOUND`, `INVALID_CONFIG`, `FIELD_NOT_FOUND`, `FIELD_IN_USE` (a step breaks a node it did not touch; `details.dependents` names each `nodeId`), `STALE_STATE`.
+
+### 3B.4 `read_view` (read)
+
+> **Description:** Returns one composed view's full tree with node ids and props, its fields, its
+> row count, an outline, and the other widgets it reads. Use before edit_view when you need node
+> ids, or to check what the human sees. Use read_widget_data for its rows.
+
+```ts
+const ReadViewInput = z.object({ widgetId: WidgetId }).strict();
+```
+
+**Returns**: `{ ok, widgetId, title, description?, fields, rowCount, tree, outline, reads: [{ widgetId, title }] }`.
+`reads` is empty in Stage 3, because no node kind reads another widget yet.
+**Errors**: `WIDGET_NOT_FOUND`, `WRONG_WIDGET_TYPE`.
 
 ---
 
@@ -794,6 +919,7 @@ the agent doesn't know the name of.
 | `ROW_NOT_FOUND` | "One or more rowIds do not exist in this widget. Call read_widget_data and copy ids from the current rows." |
 | `NO_FIELDS_BOUND` | "This widget has no field schema yet. Call bind_data first, then add_rows." |
 | `FIELD_NOT_FOUND` | "Config names a field key that is not in this widget schema. Call describe_current_state, then retry with a listed key." |
+| `NODE_NOT_FOUND` | "No node in this view has this id. Call read_view and use a node id from its tree." |
 | `FIELD_IN_USE` | "Another widget or view node uses this. Update or remove the dependents listed in details first, or use renamedFrom to rename a field." |
 | `NAME_TAKEN` | "A tool with this name already exists. Pick a more specific name, or call remove_minted_tool first if you own it." |
 | `RESERVED_NAME` | "This name is reserved by the app. Choose a different verb_noun name that is not a static tool." |
